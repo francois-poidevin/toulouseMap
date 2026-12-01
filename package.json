@@ -1,0 +1,11 @@
+{
+  "name": "pixel-toulouse",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fetch": "node scripts/fetch.mjs",
+    "extract": "node --max-old-space-size=6000 scripts/extract.mjs",
+    "build": "node --max-old-space-size=8000 scripts/build.mjs && node --max-old-space-size=8000 scripts/overview.mjs",
+    "start": "node server.mjs"
+  }
+}

@@ -1,0 +1,184 @@
+import { C, S, K, fromIso, toIso, depth, mulberry32 } from './proj.js';
+import { LODS, CH, chunkGeom, prepChunk, renderLod } from './chunks.js';
+import { Traffic } from './traffic.js';
+
+const cv = document.getElementById('map'), ctx = cv.getContext('2d'), mini = document.getElementById('mini'), mctx = mini.getContext('2d'), status = document.getElementById('status');
+let W = 0, H = 0, DPR = Math.min(2, window.devicePixelRatio || 1);
+const cam = { x: 0, y: 0, z: 0.9 }, tgt = { x: 0, y: 0, z: 0.9, on: false };
+const man = await (await fetch('data/manifest.json')).json();
+const have = new Set(man.chunks), chunks = new Map(), traffic = new Traffic();
+const ZMIN = 0.05, ZMAX = 10, ZOV = 0.2; // below ZOV only the prebuilt overview image is drawn
+const ov = new Image(); if (man.ov) ov.src = 'data/overview.png';
+
+// ---------------------------------------------------------------- state from URL hash
+function setCamWorld(e, n, z) { const [x, y] = toIso(e, n, 0); cam.x = x; cam.y = y; cam.z = z; }
+{ const m = location.hash.match(/^#(-?[\d.]+),(-?[\d.]+),([\d.]+)/); m ? setCamWorld(+m[1], +m[2], Math.min(ZMAX, Math.max(ZMIN, +m[3]))) : setCamWorld(0, 0, 0.9); }
+let hashT = 0;
+const saveHash = () => { clearTimeout(hashT); hashT = setTimeout(() => { const [e, n] = fromIso(cam.x, cam.y); history.replaceState(null, '', `#${Math.round(e)},${Math.round(n)},${cam.z.toFixed(3)}`); }, 300); };
+
+function resize() { W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
+addEventListener('resize', resize); resize();
+
+// ---------------------------------------------------------------- places + minimap
+const placesEl = document.getElementById('places');
+for (const p of man.places) { const b = document.createElement('button'); b.textContent = p.name; b.onclick = () => flyTo(p.e, p.n, p.name === 'Toulouse' ? .9 : 1.1); placesEl.append(b); }
+function flyTo(e, n, z) { const [x, y] = toIso(e, n, 0); Object.assign(tgt, { x, y, z, on: true }); }
+const mw = mini.width, mh = Math.round(mw * (man.y1 - man.y0) / (man.x1 - man.x0)); mini.height = mh;
+const miniBase = document.createElement('canvas'); miniBase.width = man.mini.w; miniBase.height = man.mini.h;
+{
+  const c = miniBase.getContext('2d'), im = c.createImageData(man.mini.w, man.mini.h), d = Uint8Array.from(atob(man.mini.d), ch => ch.charCodeAt(0));
+  const COL = [[201, 192, 168], [120, 168, 90], [96, 150, 180], [200, 150, 120], [170, 90, 70]];
+  for (let y = 0; y < man.mini.h; y++) for (let x = 0; x < man.mini.w; x++) { const col = COL[d[y * man.mini.w + x]], o = ((man.mini.h - 1 - y) * man.mini.w + x) * 4; im.data.set([...col, 255], o); }
+  c.putImageData(im, 0, 0);
+}
+const toMini = (e, n) => [(e - man.x0) / (man.x1 - man.x0) * mw, (1 - (n - man.y0) / (man.y1 - man.y0)) * mh];
+function drawMini() {
+  mctx.imageSmoothingEnabled = false; mctx.drawImage(miniBase, 0, 0, mw, mh);
+  mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5; mctx.beginPath();
+  [[0, 0], [W, 0], [W, H], [0, H]].forEach(([px, py], i) => { const [e, n] = fromIso(cam.x + (px - W / 2) / cam.z, cam.y + (py - H / 2) / cam.z); const [mx, my] = toMini(e, n); i ? mctx.lineTo(mx, my) : mctx.moveTo(mx, my); });
+  mctx.closePath(); mctx.stroke();
+  mctx.fillStyle = '#fff'; for (const p of man.places.slice(0, 11)) { const [mx, my] = toMini(p.e, p.n); mctx.fillRect(mx - 1, my - 1, 2, 2); }
+}
+mini.addEventListener('pointerdown', ev => { const r = mini.getBoundingClientRect(); const e = man.x0 + (ev.clientX - r.left) / r.width * (man.x1 - man.x0), n = man.y0 + (1 - (ev.clientY - r.top) / r.height) * (man.y1 - man.y0); flyTo(e, n, Math.max(cam.z, .5)); ev.stopPropagation(); });
+
+// ---------------------------------------------------------------- input
+const ptrs = new Map(); let vel = [0, 0], pinch = 0;
+const zoomAt = (px, py, f) => { const nz = Math.min(ZMAX, Math.max(ZMIN, cam.z * f)); const ix = cam.x + (px - W / 2) / cam.z, iy = cam.y + (py - H / 2) / cam.z; cam.z = nz; cam.x = ix - (px - W / 2) / nz; cam.y = iy - (py - H / 2) / nz; tgt.on = false; saveHash(); };
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); tgt.on = false; vel = [0, 0]; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
+  if (ptrs.size === 1) { cam.x -= dx / cam.z; cam.y -= dy / cam.z; vel = [dx / cam.z, dy / cam.z]; saveHash(); }
+  else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinch); pinch = d; }
+});
+const up = e => { ptrs.delete(e.pointerId); pinch = 0; };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0016))); }, { passive: false });
+addEventListener('keydown', e => {
+  const st = 80 / cam.z; tgt.on = false;
+  if (e.key === 'ArrowLeft') cam.x -= st; else if (e.key === 'ArrowRight') cam.x += st; else if (e.key === 'ArrowUp') cam.y -= st; else if (e.key === 'ArrowDown') cam.y += st;
+  else if (e.key === '+' || e.key === '=') zoomAt(W / 2, H / 2, 1.25); else if (e.key === '-') zoomAt(W / 2, H / 2, .8); saveHash();
+});
+
+// ---------------------------------------------------------------- chunk streaming
+const loadQ = []; let loading = 0;
+function pumpLoads() {
+  while (loading < 8 && loadQ.length) {
+    const ch = loadQ.shift(); loading++;
+    fetch(`data/c/${ch.key}.json`).then(r => r.json()).then(j => { ch.data = j; prepChunk(ch); traffic.addChunk(ch); ch.ready = true; }).catch(() => { ch.failed = true; }).finally(() => { loading--; pumpLoads(); });
+  }
+}
+function getChunk(cx, cy) {
+  const key = cx + '_' + cy; let ch = chunks.get(key);
+  if (!ch && have.has(key)) { ch = { key, cx, cy, geom: chunkGeom(cx, cy, 1), lods: [], ready: false, queued: false }; chunks.set(key, ch); }
+  return ch;
+}
+const MEM = 70e6; let totalPx = 0;
+
+// ---------------------------------------------------------------- birds + vehicles overlay
+const flocks = new Map();
+function updateFlocks(vis, t) {
+  if (cam.z < .7) { flocks.clear(); return; }
+  for (const ch of vis) if (ch.ready) ch.parks.forEach((p, i) => {
+    const k = ch.key + ':' + i; if (flocks.has(k)) return;
+    const r = mulberry32(ch.cx * 977 + ch.cy * 131 + i), rad = 22 + r() * 36;
+    flocks.set(k, { e: p[0], n: p[1], rad, ph: r() * 6.28, sp: (5 + r() * 3) / rad, n_: 6 + (r() * 9 | 0), alt: 13 + r() * 12, dir: r() < .5 ? 1 : -1, seed: r() * 100 });
+  });
+}
+function drawFlocks(toS, t) {
+  ctx.lineCap = 'round';
+  for (const f of flocks.values()) {
+    for (let j = 0; j < f.n_; j++) {
+      const a = f.ph + f.dir * t * f.sp + j * .23, rr = f.rad * (1 + .12 * Math.sin(j * 7 + f.seed)), e = f.e + Math.cos(a) * rr, n = f.n + Math.sin(a) * rr * .8;
+      const hd = a + f.dir * Math.PI / 2, [gx, gy] = toS(e, n, 0), [bx, by] = toS(e, n, f.alt + Math.sin(j) * 2);
+      if (bx < -20 || bx > W + 20 || by < -40 || by > H + 20) continue;
+      ctx.fillStyle = 'rgba(20,30,50,.22)'; ctx.fillRect(gx - cam.z, gy - cam.z * .5, cam.z * 1.6, cam.z * .8);
+      const wx = -Math.sin(hd) * 1.3, wy = Math.cos(hd) * 1.3, [w1x, w1y] = toS(e + wx, n + wy, f.alt), [w2x, w2y] = toS(e - wx, n - wy, f.alt), fl = Math.sin(t * 16 + j * 2) * cam.z * 1.1;
+      ctx.strokeStyle = '#f4f4f0'; ctx.lineWidth = Math.max(1, cam.z * .55); ctx.beginPath(); ctx.moveTo(w1x, w1y - fl); ctx.lineTo(bx, by); ctx.lineTo(w2x, w2y - fl); ctx.stroke();
+    }
+  }
+}
+
+// ---------------------------------------------------------------- main loop
+let last = performance.now(), frame = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(.1, (now - last) / 1000); last = now; frame++; const t = now / 1000;
+  // camera animation / inertia
+  if (tgt.on) { const k = 1 - Math.exp(-dt * 5); cam.x += (tgt.x - cam.x) * k; cam.y += (tgt.y - cam.y) * k; cam.z *= Math.pow(tgt.z / cam.z, k); if (Math.abs(tgt.x - cam.x) < .5 && Math.abs(tgt.y - cam.y) < .5 && Math.abs(Math.log(tgt.z / cam.z)) < .005) tgt.on = false; saveHash(); }
+  else if (!ptrs.size && (Math.abs(vel[0]) > .01 || Math.abs(vel[1]) > .01)) { cam.x -= vel[0]; cam.y -= vel[1]; vel = [vel[0] * .92, vel[1] * .92]; saveHash(); }
+  const zd = cam.z * DPR, li = (() => { for (let i = 0; i < LODS.length; i++) if (LODS[i] >= zd * .75) return i; return LODS.length - 1; })();
+  // visible chunks
+  const hw = W / 2 / cam.z + 30, hh = H / 2 / cam.z + 30, vx0 = cam.x - hw, vx1 = cam.x + hw, vy0 = cam.y - hh, vy1 = cam.y + hh;
+  let ex0 = 1e9, ex1 = -1e9, en0 = 1e9, en1 = -1e9;
+  for (const [x, y] of [[vx0, vy0], [vx1, vy0], [vx0, vy1 + 120], [vx1, vy1 + 120]]) { const [e, n] = fromIso(x, y); ex0 = Math.min(ex0, e); ex1 = Math.max(ex1, e); en0 = Math.min(en0, n); en1 = Math.max(en1, n); }
+  const vis = [];
+  for (let cy = Math.floor(en0 / CH) - 1; cy <= Math.floor(en1 / CH) + 1; cy++) for (let cx = Math.floor(ex0 / CH) - 1; cx <= Math.floor(ex1 / CH) + 1; cx++) {
+    const ch = getChunk(cx, cy); if (!ch) continue; const g = ch.geom;
+    if (g.x > vx1 || g.x + g.w < vx0 || g.y > vy1 || g.y + g.h < vy0) continue;
+    ch.dist = Math.hypot(g.x + g.w / 2 - cam.x, g.y + g.h / 2 - cam.y); vis.push(ch);
+  }
+  if (cam.z < ZOV) vis.length = 0;
+  vis.sort((a, b) => a.dist - b.dist);
+  for (const ch of vis) if (!ch.queued) { ch.queued = true; loadQ.push(ch); }
+  if (cam.z < ZOV) { for (const c of loadQ) c.queued = false; loadQ.length = 0; }
+  loadQ.sort((a, b) => a.dist - b.dist); pumpLoads();
+  // render budget
+  const t0 = performance.now(); let rendered = 0, pending = 0;
+  for (const ch of vis) {
+    if (!ch.ready || ch.lods[li]) continue; pending++;
+    if (rendered === 0 || performance.now() - t0 < 10) { const L = renderLod(ch, li); ch.lods[li] = L; totalPx += L.px; rendered++; pending--; }
+  }
+  for (const ch of vis) for (const L of ch.lods) if (L) L.used = frame;
+  if (totalPx > MEM) {
+    const all = []; for (const ch of chunks.values()) ch.lods.forEach((L, i) => { if (L && L.used < frame - 30) all.push([L.used, ch, i]); });
+    all.sort((a, b) => a[0] - b[0]);
+    for (const [, ch, i] of all) { if (totalPx < MEM * .8) break; totalPx -= ch.lods[i].px; ch.lods[i] = null; }
+  }
+  // draw
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#232a3b'; ctx.fillRect(0, 0, W, H);
+  if (man.ov && ov.complete && ov.naturalWidth) {
+    const o = man.ov; ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(ov, ((o.x - cam.x) * cam.z + W / 2), ((o.y - cam.y) * cam.z + H / 2), o.w / o.s * cam.z, o.h / o.s * cam.z);
+  }
+  const toS = (e, n, z = 0) => [((e * C - n * S) - cam.x) * cam.z + W / 2, ((-(n * C + e * S) * K - z * K) - cam.y) * cam.z + H / 2];
+  const pick = ch => { let best = null, bd = 9; ch.lods.forEach((L, i) => { if (L && Math.abs(i - li) < bd) { bd = Math.abs(i - li); best = [L, i]; } }); return best; };
+  const blit = (ch, which) => {
+    const p = pick(ch); if (!p) return; const [L, i] = p, s = LODS[i], g = L.g;
+    if (which === 2 && !L.trees) return;
+    ctx.imageSmoothingEnabled = zd < s * .55;
+    const x0 = Math.round(((g.x - cam.x) * cam.z + W / 2) * DPR) / DPR, y0 = Math.round(((g.y - cam.y) * cam.z + H / 2) * DPR) / DPR;
+    const x1 = Math.round(((g.x + g.w / s - cam.x) * cam.z + W / 2) * DPR) / DPR, y1 = Math.round(((g.y + g.h / s - cam.y) * cam.z + H / 2) * DPR) / DPR;
+    const img = which === 0 ? L.ground : which === 1 ? L.bld : L.trees;
+    if (which === 2 && zd >= .9) { // trees sway: horizontal bands shifted by a gust travelling from the north-west
+      const band = 6, sc = (x1 - x0) / L.g.w, amp = Math.min(1.6, .5 + zd * .25);
+      for (let y = 0; y < L.g.h; y += band) {
+        const sh = Math.round(Math.sin(t * 1.7 - (g.x * s + L.g.w / 2) * .004 - (g.y * s + y) * .012) * amp + Math.sin(t * 7.3 + y * .31) * .35);
+        ctx.drawImage(img, 0, y, L.g.w, Math.min(band, L.g.h - y), x0 + sh * sc, y0 + y * (y1 - y0) / L.g.h, x1 - x0, Math.min(band, L.g.h - y) * (y1 - y0) / L.g.h + .5);
+      }
+    } else ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0);
+  };
+  for (const ch of vis) if (ch.ready) blit(ch, 0);
+  // water glints
+  if (cam.z > .5) {
+    ctx.fillStyle = 'rgba(235,248,255,.85)'; const gs = Math.max(1, cam.z * .8);
+    for (const ch of vis) if (ch.ready && ch.water.length) for (let i = 0; i < ch.water.length; i += 3) {
+      if (Math.sin(t * 2.4 + ch.water[i + 2] * 5) < .96) continue;
+      const [sx, sy] = toS(ch.water[i], ch.water[i + 1]); ctx.fillRect(Math.round(sx), Math.round(sy), gs * 2, gs);
+    }
+  }
+  // traffic sits between ground and buildings so that buildings/trees occlude cars
+  const sim = cam.z > .45, loaded = new Set(vis.filter(c => c.ready).map(c => c.key));
+  if (sim) {
+    const inView = (e, n, f = 1) => { const [sx, sy] = toS(e, n); const m = f === 1 ? .1 : .45; return sx > -W * m && sx < W * (1 + m) && sy > -H * m && sy < H * (1 + m); };
+    const km2 = (W / cam.z) * (H / cam.z) / K / 1e6;
+    traffic.update(dt, loaded, inView, Math.min(450, Math.round(40 + 380 * km2)));
+    traffic.draw(ctx, toS, cam.z); traffic.drawLights(ctx, toS, cam.z, W, H);
+  } else if (traffic.cars.length) { for (const c of traffic.cars) { const i = c.e.cars.indexOf(c); if (i >= 0) c.e.cars.splice(i, 1); } traffic.cars = []; }
+  const order = vis.filter(c => c.ready).sort((a, b) => depth(b.cx * CH + 250, b.cy * CH + 250) - depth(a.cx * CH + 250, a.cy * CH + 250));
+  for (const ch of order) { blit(ch, 1); blit(ch, 2); }
+  updateFlocks(vis, t); drawFlocks(toS, t);
+  if (frame % 6 === 0) { drawMini(); status.textContent = `zoom ${cam.z.toFixed(2)} · voitures ${traffic.cars.length} · tuiles ${loaded.size}/${vis.length}${loading + pending ? ' · chargement…' : ''}`; }
+}
+requestAnimationFrame(loop);
+window.__cam = cam; window.__dbg = { chunks, traffic };
