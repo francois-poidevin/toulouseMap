@@ -32,3 +32,15 @@ Push to `main`; `.github/workflows/pages.yml` publishes `public/` to GitHub Page
 Map data (c) [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, via the OpenStreetMap France extract. Traffic and birds are simulated; this is a technical exploration, not a map to rely on.
 
 See [`SPECS.md`](SPECS.md) for the technical design and [`AGENTS.md`](AGENTS.md) for contributor/agent guidance.
+
+## IGN photo layer (toggle "Vue photo IGN")
+The whole map can be shown as IGN aerial photos (BD ORTHO) lifted with LiDAR HD heights and re-projected through the site's own camera at 0.25 m/px. Tiles are a 512 px pyramid (4, 2, 1, 0.5, 0.25 px/m) in `public/data/iso/`; a foreground layer (`*_f.webp`) hides cars behind buildings/trees. The 2 x 2 km around the Capitole is 4 px/m (levels 0-1, `python3 tools/iso/build_iso.py all`); the rest of the map is 1 px/m (levels 2-4, then `python3 tools/iso/build_iso_wide.py all`, resumable, ~20 min). Rebuild centre first: (needs numpy, pillow, tifffile). To use AI redraws: generate images named like `tools/iso/out/shot_X_Y.png` (2048 px, same framing) in a folder, then `python3 tools/iso/build_iso.py tiles --src that_folder`. Photo data (c) IGN, Licence Ouverte.
+
+## Buildings missing from OSM
+`python3 tools/lidar_buildings.py` detects buildings absent from OSM (LiDAR HD height >= 3 m, minus vegetation, canopy texture and OSM footprints; needs `tools/iso/build_iso_wide.py fetch` first) and writes `data/lidar_buildings.json`; `npm run build` merges them (about 7,300 added, heights from LiDAR). `build.mjs` now only replaces `public/data/c` and `manifest.json`, so `public/data/iso` is preserved.
+
+Bridge decks: after `npm run build`, run `python3 tools/bridge_heights.py` (stores each bridge's LiDAR deck height in the road's bridge field, and the metro viaduct deck heights) so cars on bridges stay visible and lifted in "Vue photo IGN".
+
+Elevated metro (Line A viaducts, from OSM `railway=subway` + `bridge`/`layer>0`): drawn as deck + pillars with the buildings, plus 2-car trains (`public/js/metro.js`, chains in `public/data/metro.json`) that run along each elevated chain and vanish at its ends (tunnel portals). Underground parts are not drawn.
+
+Trains (`public/js/rail.js`): spawned just outside the view on the main-line OSM railways (`public/data/rail.json`, `railway=rail` without `service`, no tunnels), following the smoothest path through junctions. Three kinds: 80s BB loco hauling Corail coaches, orange TGV Sud-Est (2 power cars + 8 cars), long freight (loco + 22-31 boxcars or container flats). Up to 4 at a time; a track is never shared by two trains (route reservation at spawn), and passenger trains slow down and stop 5 s at the OSM stations/halts on their route (freight does not stop).

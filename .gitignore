@@ -2,3 +2,6 @@ node_modules/
 data/raw/
 data/*.pbf
 data/*.log
+tools/iso/cache/
+tools/iso/out/
+__pycache__/

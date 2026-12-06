@@ -39,7 +39,7 @@ const dark = (c, f) => c.map(v => Math.min(255, v * f | 0));
 const chunks = fs.readdirSync('public/data/c').map(f => JSON.parse(fs.readFileSync('public/data/c/' + f)));
 console.log('chunks loaded', chunks.length, 'image', W, 'x', H);
 for (let k = 0; k <= 6; k++) for (const c of chunks) for (const [kk, rings] of c.g) if (kk === k) fill(rings.map(r => ring(r)), hex(GROUND[k]));
-for (const c of chunks) for (const [k, w, p] of c.l) line(p, w, k === 1 ? hex(GROUND[6]) : [90, 90, 96]);
+for (const c of chunks) for (const [k, w, p] of c.l) line(p, k === 2 ? 5 : w, k === 1 ? hex(GROUND[6]) : [90, 90, 96]);
 for (let cls = 8; cls >= 0; cls--) for (const c of chunks) for (const [cc, , br, p] of c.r) if (cc === cls && !br) line(p, ROADW[cls] + (cls < 8 ? 1.5 : 0), cls >= 8 ? [219, 205, 178] : cls <= 2 ? [87, 90, 99] : cls <= 4 ? [100, 102, 110] : [116, 116, 122]);
 for (const c of chunks) for (const [, , br, p] of c.r) if (br) line(p, 8, [110, 112, 119]);
 const bl = []; for (const c of chunks) for (let i = 0; i < c.b.length; i++) bl.push(c.b[i]);

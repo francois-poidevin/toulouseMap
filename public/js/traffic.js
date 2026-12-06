@@ -1,12 +1,12 @@
 import { C, S, K, depth, shade } from './proj.js';
 
 // ---------------------------------------------------------------- vehicle sprites (32 headings, tiny 3D boxes drawn through the map camera)
-const SS = 4, SW = 96, NH = 32;
+export const SS = 4, SW = 96, NH = 32;
 const CAR_COLORS = ['#e8e8e8', '#e8e8e8', '#e8e8e8', '#2a2c30', '#2a2c30', '#8f949b', '#b9bdc3', '#b9bdc3', '#b23a34', '#3c5f94', '#cbb98e', '#3d6b4a', '#d49a2a'];
-const TYPES = { car: { L: 4.3, W: 1.8 }, van: { L: 5.2, W: 2.0 }, bus: { L: 11, W: 2.5 }, truck: { L: 8, W: 2.5 } };
+const TYPES = { car: { L: 4.3, W: 1.8 }, van: { L: 5.2, W: 2.0 }, bus: { L: 11, W: 2.5 }, truck: { L: 8, W: 2.5 }, metro: { L: 13, W: 2.2 }, loco: { L: 17, W: 2.9 }, coach: { L: 18, W: 2.9 }, tgvhead: { L: 18, W: 2.9 }, tgv: { L: 18, W: 2.9 }, wagon: { L: 14, W: 2.6 }, flat: { L: 14, W: 2.6 } };
 const sprites = new Map();
 
-function box(ctx, ang, ox, oy, L, W, z0, z1, side, top, ax, ay) {
+export function box(ctx, ang, ox, oy, L, W, z0, z1, side, top, ax, ay) {
   const ca = Math.cos(ang), sa = Math.sin(ang);
   const pt = (u, v) => { const e = (ox + u) * ca - (oy + v) * sa, n = (ox + u) * sa + (oy + v) * ca; return [e, n]; };
   const X = e => 0, _ = X;
@@ -30,11 +30,18 @@ function make(type, color, h) {
   ctx.beginPath(); ctx.ellipse(sh[0], sh[1], L * SS * .5, W * SS * .4, 0, 0, 6.3); ctx.fill();
   if (type === 'car') { box(ctx, ang, 0, 0, L, W, .3, 1.0, color, color, ax, ay); box(ctx, ang, -.25, 0, 2.3, W * .9, 1.0, 1.55, '#34455c', color, ax, ay); }
   else if (type === 'van') { box(ctx, ang, 0, 0, L, W, .3, 1.2, color, color, ax, ay); box(ctx, ang, 0, 0, L * .8, W * .96, 1.2, 2.2, color, color, ax, ay); }
+  else if (type === 'loco') { box(ctx, ang, 0, 0, L, W, .9, 3.9, color, color, ax, ay); box(ctx, ang, 0, 0, L + .04, W + .06, 2.5, 3.0, '#e4e4e0', '#e4e4e0', ax, ay); box(ctx, ang, 0, 0, L - 1.2, W * .7, 3.9, 4.2, '#6b6f74', '#6b6f74', ax, ay); } // 80s electric loco (BB "beton" livery)
+  else if (type === 'coach') { box(ctx, ang, 0, 0, L, W, .8, 4.0, '#c9ccd0', '#d6d8dc', ax, ay); box(ctx, ang, 0, 0, L + .04, W + .06, 1.6, 2.3, '#2f5c8a', '#2f5c8a', ax, ay); box(ctx, ang, 0, 0, L - .8, W + .08, 2.6, 3.4, '#2e3b4d', '#2e3b4d', ax, ay); } // Corail
+  else if (type === 'tgvhead') { box(ctx, ang, -1.8, 0, L - 3.6, W, .8, 4.0, color, color, ax, ay); box(ctx, ang, L / 2 - 1.8, 0, 3.6, W * .84, .8, 2.7, color, color, ax, ay); box(ctx, ang, -1.8, 0, L - 5, W * .7, 4.0, 4.3, '#6b6f74', '#6b6f74', ax, ay); box(ctx, ang, L / 2 - 1.8, 0, 3.4, W * .5, 2.7, 3.0, '#2e3b4d', '#2e3b4d', ax, ay); } // TGV Sud-Est power car, nose on +u
+  else if (type === 'tgv') { box(ctx, ang, 0, 0, L, W, .8, 4.0, color, color, ax, ay); box(ctx, ang, 0, 0, L + .04, W + .06, 2.1, 3.2, '#efefea', '#efefea', ax, ay); box(ctx, ang, 0, 0, L - 1, W * .7, 4.0, 4.3, '#6b6f74', '#6b6f74', ax, ay); }
+  else if (type === 'wagon') box(ctx, ang, 0, 0, L, W, .8, 3.7, color, color, ax, ay);
+  else if (type === 'flat') { box(ctx, ang, 0, 0, L, W, .8, 1.1, '#44464b', '#44464b', ax, ay); box(ctx, ang, 0, 0, L - 1.2, W * .96, 1.1, 3.7, color, color, ax, ay); }
+  else if (type === 'metro') { box(ctx, ang, 0, 0, L, W, .5, 3.5, '#e6e8ec', '#eef0f3', ax, ay); box(ctx, ang, 0, 0, L + .04, W + .06, .5, 1.2, color, color, ax, ay); box(ctx, ang, 0, 0, L - .6, W + .08, 1.7, 2.7, '#2e3b4d', '#e6e8ec', ax, ay); }
   else if (type === 'bus') { box(ctx, ang, 0, 0, L, W, .4, 3.1, color, color, ax, ay); box(ctx, ang, 0, 0, L - .5, W + .06, 1.5, 2.5, '#2e3b4d', color, ax, ay); }
-  else { box(ctx, ang, 2.6, 0, 5.2, W, .5, 3.4, '#f1f1ee', '#f1f1ee', ax, ay); box(ctx, ang, -2.6, 0, 2.2, W * .95, .4, 2.3, color, color, ax, ay); }
+  else { box(ctx, ang, -2.6, 0, 5.2, W, .5, 3.4, '#f1f1ee', '#f1f1ee', ax, ay); box(ctx, ang, 2.6, 0, 2.2, W * .95, .4, 2.3, color, color, ax, ay); } // +u is the heading: cab in front, cargo box behind
   return cv;
 }
-function sprite(type, color, h) { const k = type + color + h; let s = sprites.get(k); if (!s) sprites.set(k, s = make(type, color, h)); return s; }
+export function sprite(type, color, h) { const k = type + color + h; let s = sprites.get(k); if (!s) sprites.set(k, s = make(type, color, h)); return s; }
 
 // ---------------------------------------------------------------- graph + simulation
 const WIDTH = [14, 12, 11, 9, 8, 6.5, 5];
@@ -49,14 +56,14 @@ export class Traffic {
       if (cls > 6) continue;
       const mi = p.length >> 2 << 1, me = p[mi], mn = p[mi + 1];
       if (Math.floor(me / 500) !== ch.cx || Math.floor(mn / 500) !== ch.cy) continue; // owner chunk only
-      list.push(this.mk(p, cls, !ow));
-      if (!ow) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); list.push(this.mk(q, cls, true)); }
+      list.push(this.mk(p, cls, !ow, br));
+      if (!ow) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); list.push(this.mk(q, cls, true, br)); }
     }
     this.chunkEdges.set(ch.key, list);
   }
-  mk(p, cls, rev) {
+  mk(p, cls, rev, br = 0) {
     const cum = [0]; for (let i = 2; i < p.length; i += 2) cum.push(cum[cum.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
-    const e = { p, cum, len: cum[cum.length - 1], cls, a: p[0] + ',' + p[1], b: p[p.length - 2] + ',' + p[p.length - 1], cars: [], two: !!rev, v0: V0[cls] };
+    const e = { p, cum, len: cum[cum.length - 1], cls, a: p[0] + ',' + p[1], b: p[p.length - 2] + ',' + p[p.length - 1], cars: [], two: !!rev, v0: V0[cls], br };  // br: 0, or deck height in m (1 = bridge of unknown height)
     if (e.len < 1) e.len = 1;
     let l = this.out.get(e.a); if (!l) this.out.set(e.a, l = []); l.push(e); this.edges.push(e);
     let li = this.inn.get(e.b); if (!li) this.inn.set(e.b, li = []); li.push(e);
@@ -173,16 +180,18 @@ export class Traffic {
     }
   }
   // returns drawable list [depth, e, n, heading, car]
-  draw(ctx, toScreen, scale) {
+  // pass: 'all' | 'ground' (not on bridges) | 'bridge' (only on bridges, lifted to the LiDAR deck height; drawn above the photo foreground)
+  draw(ctx, toScreen, scale, pass = 'all') {
     const list = [];
     for (const car of this.cars) {
+      if (pass !== 'all' && (pass === 'bridge') !== !!car.e.br) continue;
       const [pe, pn, hd] = this.pos(car.e, car.s), off = car.e.two ? 1.8 : 0, ll = off + car.lane; // right-hand traffic
       list.push([depth(pe, pn), pe + Math.sin(hd) * ll, pn - Math.cos(hd) * ll, hd, car]);
     }
     list.sort((a, b) => b[0] - a[0]);
     const k = scale / SS;
     for (const [, e, n, hd, car] of list) {
-      const h = Math.round(((hd / (Math.PI * 2)) % 1 + 1) % 1 * NH) % NH, sp = sprite(car.type, car.color, h), [sx, sy] = toScreen(e, n, 0);
+      const h = Math.round(((hd / (Math.PI * 2)) % 1 + 1) % 1 * NH) % NH, sp = sprite(car.type, car.color, h), [sx, sy] = toScreen(e, n, pass === 'bridge' && car.e.br > 1 ? car.e.br : 0);
       ctx.drawImage(sp, Math.round(sx - SW / 2 * k), Math.round(sy - (SW / 2 + 8) * k), SW * k, SW * k);
     }
   }

@@ -120,6 +120,7 @@ function drawGround(ctx, ch, s, g) {
   }
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   for (const [k, w, p] of d.l) {
+    if (k === 2) continue; // elevated metro: drawn with the buildings
     ctx.beginPath(); ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
     if (k === 1) { ctx.strokeStyle = GROUND[6]; ctx.lineWidth = w; ctx.stroke(); }
     else { ctx.strokeStyle = '#59595f'; ctx.lineWidth = 2.2; ctx.stroke(); ctx.strokeStyle = '#968a78'; ctx.lineWidth = 3.2; ctx.setLineDash([.7, 1.5]); ctx.stroke(); ctx.setLineDash([]); }
@@ -218,6 +219,42 @@ function drawBuilding(ctx, b, s, ox, oy, detail) {
   }
 }
 
+// one slab of the elevated metro: a box from z0 to z1 along a rectangle [e,n,...] (4 corners, counter-clockwise)
+function drawSlab(ctx, q, z0, z1, s, ox, oy, wallHex, topHex) {
+  const X = (e, n) => (e * C - n * S) * s - ox, Y = (e, n, z) => (-(n * C + e * S) * K - z * K) * s - oy;
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4, e1 = q[i * 2], n1 = q[i * 2 + 1], e2 = q[j * 2], n2 = q[j * 2 + 1], dx = e2 - e1, dy = n2 - n1, l = Math.hypot(dx, dy); if (l < .05) continue;
+    const nx = dy / l, ny = -dx / l; if (nx * S + ny * C >= 0) continue;
+    ctx.fillStyle = shade(wallHex, 0.66 + 0.5 * Math.max(0, nx * SUN_E + ny * SUN_N));
+    ctx.beginPath(); ctx.moveTo(X(e1, n1), Y(e1, n1, z0)); ctx.lineTo(X(e2, n2), Y(e2, n2, z0)); ctx.lineTo(X(e2, n2), Y(e2, n2, z1)); ctx.lineTo(X(e1, n1), Y(e1, n1, z1)); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = topHex; ctx.beginPath(); for (let i = 0; i < 4; i++) { const x = X(q[i * 2], q[i * 2 + 1]), y = Y(q[i * 2], q[i * 2 + 1], z1); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.closePath(); ctx.fill();
+}
+const rect = (e1, n1, e2, n2, hw) => { const dx = e2 - e1, dy = n2 - n1, l = Math.hypot(dx, dy) || 1, nx = -dy / l * hw, ny = dx / l * hw; return [e1 - nx, n1 - ny, e2 - nx, n2 - ny, e2 + nx, n2 + ny, e1 + nx, n1 + ny]; };
+// elevated metro pieces (<= 12 m) owned by this chunk: deck [h-1.3, h], rails strip, pillars every ~24 m
+function metroPieces(ch) {
+  const out = [], x0 = ch.cx * CH, y0 = ch.cy * CH;
+  for (const [k, h, p] of ch.data.l) {
+    if (k !== 2) continue;
+    let acc = 0;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const e1 = p[i], n1 = p[i + 1], dx = p[i + 2] - e1, dy = p[i + 3] - n1, len = Math.hypot(dx, dy), st = Math.max(1, Math.ceil(len / 12));
+      for (let t = 0; t < st; t++) {
+        const a = [e1 + dx * t / st, n1 + dy * t / st], b = [e1 + dx * (t + 1) / st, n1 + dy * (t + 1) / st], me = (a[0] + b[0]) / 2, mn = (a[1] + b[1]) / 2;
+        acc += len / st; if (me < x0 || me >= x0 + CH || mn < y0 || mn >= y0 + CH) continue;
+        out.push({ a, b, h, d: depth(me, mn), pillar: acc > 24 && (acc = 0, true) });
+      }
+    }
+  }
+  return out;
+}
+function drawMetro(ctx, m, s, ox, oy) {
+  const [a, b] = [m.a, m.b], h = m.h;
+  if (m.pillar && h > 3) drawSlab(ctx, [a[0] - 1.1, a[1] - 1.1, a[0] + 1.1, a[1] - 1.1, a[0] + 1.1, a[1] + 1.1, a[0] - 1.1, a[1] + 1.1], 0, h - 1.3, s, ox, oy, '#8d8b88', '#a8a6a2');
+  drawSlab(ctx, rect(a[0], a[1], b[0], b[1], 2.6), h - 1.3, h, s, ox, oy, '#9a9894', '#b3b1ad');
+  drawSlab(ctx, rect(a[0], a[1], b[0], b[1], .9), h, h + .15, s, ox, oy, '#4a4a50', '#5a5a62');
+}
+
 function drawTree(ctx, e, n, r, tint, s, ox, oy, detail) {
   const X = (a, b) => (a * C - b * S) * s - ox, Y = (a, b, z) => (-(b * C + a * S) * K - z * K) * s - oy;
   const hc = r * 1.5 + 1.6, xc = X(e, n), yc = Y(e, n, hc), rr = Math.max(1, r * s);
@@ -244,11 +281,13 @@ function drawBuildingLayer(ctx, tc, ch, s, g) {
   }
   const items = [];
   for (let i = 0; i < d.b.length; i++) items.push([ch.bdepth[i], 0, i]);
+  for (const m of metroPieces(ch)) items.push([m.d, 2, m]);
   if (tc) for (let i = 0; i < ch.trees.length; i += 4) items.push([depth(ch.trees[i], ch.trees[i + 1]), 1, i]);
   items.sort((a, b) => b[0] - a[0]);
   if (tc) tc.setTransform(1, 0, 0, 1, 0, 0);
   for (const [, k, i] of items) {
-    if (k === 0) {
+    if (k === 2) { drawMetro(ctx, i, s, g.ox, g.oy); if (tc) { tc.globalCompositeOperation = 'destination-out'; drawMetro(tc, i, s, g.ox, g.oy); tc.globalCompositeOperation = 'source-over'; } }
+    else if (k === 0) {
       drawBuilding(ctx, d.b[i], s, g.ox, g.oy, detail);
       if (tc) { tc.globalCompositeOperation = 'destination-out'; drawBuilding(tc, d.b[i], s, g.ox, g.oy, false); tc.globalCompositeOperation = 'source-over'; } // nearer buildings hide farther trees
     } else drawTree(tc, ch.trees[i], ch.trees[i + 1], ch.trees[i + 2], ch.trees[i + 3], s, g.ox, g.oy, detail);

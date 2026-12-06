@@ -85,8 +85,8 @@ console.log('pass 1: relations');
 const rels = [], needWays = new Set();
 for (const raw of blobs()) parseBlock(raw, null, null, (id, t, mem) => {
   if (t.type !== 'multipolygon' && t.waterway !== 'riverbank') return;
-  const k = polyKind(t); if (!k) return;
-  rels.push({ id, k, mem: mem.filter(m => m.type === 1) });
+  const k = t.building && t.building !== 'no' ? 'building' : polyKind(t); if (!k) return;
+  rels.push({ id, k, t, mem: mem.filter(m => m.type === 1) });
   for (const m of rels[rels.length - 1].mem) needWays.add(m.id);
 });
 console.log(' relations', rels.length, 'member ways', needWays.size);
@@ -94,12 +94,13 @@ console.log(' relations', rels.length, 'member ways', needWays.size);
 // ---- pass 2: nodes + ways
 console.log('pass 2: nodes & ways');
 const idx = new Map(), lat = new Float64Array(8e6), lon = new Float64Array(8e6); let nn = 0;
-const out = { b: [], r: [], g: [], l: [], t: [] }, relGeom = new Map();
+const out = { b: [], r: [], g: [], l: [], t: [], m: [], n: [], s: [] }, relGeom = new Map();
 const flat = pts => pts.flatMap(i => proj(lat[i], lon[i]));
 for (const raw of blobs()) parseBlock(raw,
   (id, la, lo, tg) => {
     if (la < B.s || la > B.n || lo < B.w || lo > B.e) return;
     idx.set(id, nn); lat[nn] = la; lon[nn] = lo; nn++;
+    if (tg && (tg.railway === 'station' || tg.railway === 'halt') && tg.station !== 'subway' && tg.subway !== 'yes' && la > BOUNDS.s && la < BOUNDS.n && lo > BOUNDS.w && lo < BOUNDS.e) out.s.push([...proj(la, lo), tg.name || '']); // train stations / halts
     if (tg && tg.natural === 'tree' && la > BOUNDS.s && la < BOUNDS.n && lo > BOUNDS.w && lo < BOUNDS.e) out.t.push(proj(la, lo));
   },
   (id, t, refs) => {
@@ -116,11 +117,25 @@ for (const raw of blobs()) parseBlock(raw,
       if (ow === -1) { nodes = nodes.reverse(); const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); p = q; ow = 1; }
       out.r.push([id, cls, ow, t.bridge && t.bridge !== 'no' ? 1 : 0, nodes, p]); return;
     }
+    if (t.railway === 'subway') { // metro: only elevated parts (bridge/viaduct/layer>0, not tunnel); the rest is underground. m = [id, 1, name, pts]
+      if (!(t.tunnel && t.tunnel !== 'no') && ((t.bridge && t.bridge !== 'no') || parseInt(t.layer) > 0)) out.m.push([id, 1, t.name || '', flat(pts)]); return;
+    }
+    if (t.railway === 'rail' && !t.service && !t.tunnel) out.n.push([id, flat(pts)]); // main-line track where trains run (rail.json)
     if (t.railway === 'rail' || t.railway === 'tram') { if (!(t.tunnel && t.tunnel !== 'no')) out.l.push([id, 0, 3, flat(pts)]); return; }
     if (t.waterway === 'river' || t.waterway === 'canal') { out.l.push([id, 1, t.waterway === 'river' ? 22 : 9, flat(pts)]); return; }
     const k = polyKind(t); if (k && closed) out.g.push([id, k, [flat(pts.slice(0, -1))]]);
   });
 // ---- assemble relations
+const polyArea = p => { let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } return a / 2; };
+const bbox = p => { const b = [1e9, 1e9, -1e9, -1e9]; for (let i = 0; i < p.length; i += 2) { b[0] = Math.min(b[0], p[i]); b[2] = Math.max(b[2], p[i]); b[1] = Math.min(b[1], p[i + 1]); b[3] = Math.max(b[3], p[i + 1]); } return b; };
+const pip = (r, x, y) => { let ins = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > y) !== (r[j + 1] > y) && x < (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) ins = !ins; return ins; };
+function clipBox(ring, x0, y0, x1, y1) { // Sutherland-Hodgman against an axis-aligned box
+  let pts = []; for (let i = 0; i < ring.length; i += 2) pts.push([ring[i], ring[i + 1]]);
+  const E = [[p => p[0] >= x0, (a, b) => [x0, a[1] + (b[1] - a[1]) * (x0 - a[0]) / (b[0] - a[0])]], [p => p[0] <= x1, (a, b) => [x1, a[1] + (b[1] - a[1]) * (x1 - a[0]) / (b[0] - a[0])]],
+    [p => p[1] >= y0, (a, b) => [a[0] + (b[0] - a[0]) * (y0 - a[1]) / (b[1] - a[1]), y0]], [p => p[1] <= y1, (a, b) => [a[0] + (b[0] - a[0]) * (y1 - a[1]) / (b[1] - a[1]), y1]]];
+  for (const [inside, inter] of E) { const o = []; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], ia = inside(a), ib = inside(b); if (ia) o.push(a); if (ia !== ib) o.push(inter(a, b)); } pts = o; if (!pts.length) break; }
+  return pts.length >= 3 ? pts.flatMap(p => p) : null;
+}
 const key = (a, b) => a + ',' + b;
 for (const rel of rels) {
   const assemble = role => {
@@ -138,7 +153,22 @@ for (const rel of rels) {
     }
     return rings;
   };
-  const outer = assemble('outer'); if (outer.length) out.g.push(['r' + rel.id, rel.k, outer.concat(assemble('inner'))]);
+  const outer = assemble('outer');
+  if (rel.k === 'building') { // building multipolygons; courtyards are cut out by splitting the footprint into boxes around each hole
+    const inner = assemble('inner'); let n = 0;
+    for (const ring of outer) {
+      let pieces = [ring];
+      for (const h of inner) {
+        if (!pip(ring, h[0], h[1]) || Math.abs(polyArea(h)) < 40) continue;
+        const bb = bbox(h), [x0, y0, x1, y1] = bb, B = 1e5, next = [];
+        for (const pc of pieces) for (const r of [[-B, -B, x0, B], [x1, -B, B, B], [x0, -B, x1, y0], [x0, y1, x1, B]]) { const c = clipBox(pc, ...r); if (c && Math.abs(polyArea(c)) > 6) next.push(c); }
+        pieces = next;
+      }
+      for (const pc of pieces) out.b.push(['r' + rel.id + '_' + n++, rel.t, pc]);
+    }
+    continue;
+  }
+  if (outer.length) out.g.push(['r' + rel.id, rel.k, outer.concat(assemble('inner'))]);
 }
 fs.writeFileSync('data/raw/all.json', JSON.stringify(out));
 console.log('buildings', out.b.length, 'roads', out.r.length, 'polys', out.g.length, 'lines', out.l.length, 'trees', out.t.length);

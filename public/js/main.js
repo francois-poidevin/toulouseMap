@@ -1,14 +1,26 @@
 import { C, S, K, fromIso, toIso, depth, mulberry32 } from './proj.js';
 import { LODS, CH, chunkGeom, prepChunk, renderLod } from './chunks.js';
 import { Traffic } from './traffic.js';
+import { Metro } from './metro.js';
+import { Rails } from './rail.js';
+import { Planes } from './planes.js';
 
 const cv = document.getElementById('map'), ctx = cv.getContext('2d'), mini = document.getElementById('mini'), mctx = mini.getContext('2d'), status = document.getElementById('status');
 let W = 0, H = 0, DPR = Math.min(2, window.devicePixelRatio || 1);
 const cam = { x: 0, y: 0, z: 0.9 }, tgt = { x: 0, y: 0, z: 0.9, on: false };
 const man = await (await fetch('data/manifest.json')).json();
+let rails = null; fetch('data/rail.json').then(r => r.json()).then(j => { rails = new Rails(j); }).catch(() => {});
+const planes = new Planes();
+const metro = new Metro(await fetch('data/metro.json').then(r => r.ok ? r.json() : []).catch(() => []));
 const have = new Set(man.chunks), chunks = new Map(), traffic = new Traffic();
 const ZMIN = 0.05, ZMAX = 10, ZOV = 0.2; // below ZOV only the prebuilt overview image is drawn
 const ov = new Image(); if (man.ov) ov.src = 'data/overview.png';
+// IGN photo layer (BD ORTHO + LiDAR HD re-projected with this camera): 512 px tile pyramid, 4 px/m at level 0, halving per level
+const iso = await fetch('data/iso/manifest.json').then(r => r.ok ? r.json() : null).catch(() => null);
+const isoSet = iso && { base: iso.base.map(a => new Set(a)), fg: iso.fg.map(a => new Set(a)) }, isoImgs = new Map();
+let isoOn = !!iso && (new URLSearchParams(location.search).get('iso') ?? localStorage.getItem('iso')) === '1';
+const isoTgl = document.getElementById('isoTgl');
+if (iso) { isoTgl.checked = isoOn; isoTgl.onchange = () => { isoOn = isoTgl.checked; localStorage.setItem('iso', isoOn ? '1' : '0'); }; document.getElementById('isoSw').hidden = false; }
 
 // ---------------------------------------------------------------- state from URL hash
 function setCamWorld(e, n, z) { const [x, y] = toIso(e, n, 0); cam.x = x; cam.y = y; cam.z = z; }
@@ -99,6 +111,37 @@ function drawFlocks(toS, t) {
   }
 }
 
+// ---------------------------------------------------------------- IGN layer drawing
+function isoImg(L, k, fg, frame) {
+  const key = `${L}/${k}${fg ? '_f' : ''}`; let o = isoImgs.get(key);
+  if (!o) { o = { img: new Image(), used: 0 }; o.img.src = `data/iso/${key}.webp`; isoImgs.set(key, o); }
+  o.used = frame; return o.img.complete && o.img.naturalWidth ? o.img : null;
+}
+function drawIso(fg, frame) {
+  const zd = cam.z * DPR; let L = 0; for (let i = iso.levels - 1; i > 0; i--) if (iso.s0 / 2 ** i >= zd * .75) { L = i; break; } // coarsest level that is still sharp enough
+  const s = iso.s0 / 2 ** L, tm = iso.tile / s, set = (fg ? isoSet.fg : isoSet.base)[L], px = v => Math.round(v * DPR) / DPR;
+  ctx.imageSmoothingEnabled = zd < s * .55;
+  for (let ty = Math.floor((cam.y - H / 2 / cam.z) / tm); ty <= Math.floor((cam.y + H / 2 / cam.z) / tm); ty++) for (let tx = Math.floor((cam.x - W / 2 / cam.z) / tm); tx <= Math.floor((cam.x + W / 2 / cam.z) / tm); tx++) {
+    const key = tx + '_' + ty, have = set.has(key); // tiles missing at this level (wide area is 1 px/m only) fall back to a coarser ancestor
+    if (!have && fg && isoSet.base[L].has(key)) continue;
+    const x0 = px((tx * tm - cam.x) * cam.z + W / 2), y0 = px((ty * tm - cam.y) * cam.z + H / 2), x1 = px(((tx + 1) * tm - cam.x) * cam.z + W / 2), y1 = px(((ty + 1) * tm - cam.y) * cam.z + H / 2);
+    const img = have && isoImg(L, key, fg, frame);
+    if (img) { ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0); continue; }
+    for (let l = L + 1; l < iso.levels; l++) { // not loaded yet: show a coarser ancestor
+      const d = l - L, k = (tx >> d) + '_' + (ty >> d); if (!(fg ? isoSet.fg : isoSet.base)[l].has(k)) continue;
+      const p = isoImg(l, k, fg, frame); if (!p) continue;
+      const w = iso.tile / 2 ** d; ctx.drawImage(p, (tx - ((tx >> d) << d)) * w, (ty - ((ty >> d) << d)) * w, w, w, x0, y0, x1 - x0, y1 - y0); break;
+    }
+  }
+  if (isoImgs.size > 500) for (const [k, o] of isoImgs) if (o.used < frame - 120) isoImgs.delete(k);
+}
+// clip to everything outside the photo region (procedural buildings/trees/glints must not paint over the photo); returns the restore fn
+function clipOut(toS) {
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); const R = iso.region;
+  [[R.e0, R.n0], [R.e1, R.n0], [R.e1, R.n1], [R.e0, R.n1]].forEach(([e, n], i) => { const [x, y] = toS(e, n, 0); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.closePath(); ctx.clip('evenodd'); return () => ctx.restore();
+}
+
 // ---------------------------------------------------------------- main loop
 let last = performance.now(), frame = 0;
 function loop(now) {
@@ -159,6 +202,9 @@ function loop(now) {
     } else ctx.drawImage(img, x0, y0, x1 - x0, y1 - y0);
   };
   for (const ch of vis) if (ch.ready) blit(ch, 0);
+  const isoActive = isoOn;
+  if (isoActive) drawIso(false, frame); // photo tiles over the ground; glints/buildings/trees are then drawn only outside the photo region
+  const rs1 = isoActive ? clipOut(toS) : () => {};
   // water glints
   if (cam.z > .5) {
     ctx.fillStyle = 'rgba(235,248,255,.85)'; const gs = Math.max(1, cam.z * .8);
@@ -167,16 +213,26 @@ function loop(now) {
       const [sx, sy] = toS(ch.water[i], ch.water[i + 1]); ctx.fillRect(Math.round(sx), Math.round(sy), gs * 2, gs);
     }
   }
+  rs1();
   // traffic sits between ground and buildings so that buildings/trees occlude cars
   const sim = cam.z > .45, loaded = new Set(vis.filter(c => c.ready).map(c => c.key));
   if (sim) {
     const inView = (e, n, f = 1) => { const [sx, sy] = toS(e, n); const m = f === 1 ? .1 : .45; return sx > -W * m && sx < W * (1 + m) && sy > -H * m && sy < H * (1 + m); };
     const km2 = (W / cam.z) * (H / cam.z) / K / 1e6;
     traffic.update(dt, loaded, inView, Math.min(450, Math.round(40 + 380 * km2)));
-    traffic.draw(ctx, toS, cam.z); traffic.drawLights(ctx, toS, cam.z, W, H);
+    metro.update(dt, inView); if (rails) { rails.update(dt, inView, Math.hypot(W, H) / cam.z * .9); }
+    if (rails) rails.draw(ctx, toS, cam.z); traffic.draw(ctx, toS, cam.z, isoActive ? 'ground' : 'all'); traffic.drawLights(ctx, toS, cam.z, W, H);
   } else if (traffic.cars.length) { for (const c of traffic.cars) { const i = c.e.cars.indexOf(c); if (i >= 0) c.e.cars.splice(i, 1); } traffic.cars = []; }
   const order = vis.filter(c => c.ready).sort((a, b) => depth(b.cx * CH + 250, b.cy * CH + 250) - depth(a.cx * CH + 250, a.cy * CH + 250));
-  for (const ch of order) { blit(ch, 1); blit(ch, 2); }
+  if (isoActive && cam.z > .45) { drawIso(true, frame); traffic.draw(ctx, toS, cam.z, 'bridge'); } // photo foreground (surfaces in front of roads) hides cars; bridge decks are in it, so their cars are drawn after, lifted to the deck
+  const rs2 = isoActive ? clipOut(toS) : () => {};
+  for (const ch of order) { blit(ch, 1); if (sim && !isoActive) metro.draw(ctx, toS, cam.z, ch.key, CH); blit(ch, 2); }
+  rs2();
+  if (cam.z >= ZOV) { // planes fly above everything
+    const inV = (e, n, f = 1) => { const [sx, sy] = toS(e, n); const m = f === 1 ? .1 : .45; return sx > -W * m && sx < W * (1 + m) && sy > -H * m && sy < H * (1 + m); };
+    planes.update(dt, inV, Math.hypot(W, H) / cam.z * .9); planes.draw(ctx, toS, cam.z);
+  }
+  if (sim && isoActive) metro.draw(ctx, toS, cam.z, null, CH); // photo view: the viaduct is in the photo, trains ride on it
   updateFlocks(vis, t); drawFlocks(toS, t);
   if (frame % 6 === 0) { drawMini(); status.textContent = `zoom ${cam.z.toFixed(2)} · voitures ${traffic.cars.length} · tuiles ${loaded.size}/${vis.length}${loading + pending ? ' · chargement…' : ''}`; }
 }
