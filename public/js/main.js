@@ -3,14 +3,17 @@ import { LODS, CH, chunkGeom, prepChunk, renderLod } from './chunks.js';
 import { Traffic } from './traffic.js';
 import { Metro } from './metro.js';
 import { Rails } from './rail.js';
+import { Live } from './live.js';
 import { Planes } from './planes.js';
 
 const cv = document.getElementById('map'), ctx = cv.getContext('2d'), mini = document.getElementById('mini'), mctx = mini.getContext('2d'), status = document.getElementById('status');
 let W = 0, H = 0, DPR = Math.min(2, window.devicePixelRatio || 1);
 const cam = { x: 0, y: 0, z: 0.9 }, tgt = { x: 0, y: 0, z: 0.9, on: false };
 const man = await (await fetch('data/manifest.json')).json();
-let rails = null; fetch('data/rail.json').then(r => r.json()).then(j => { rails = new Rails(j); }).catch(() => {});
+let rails = null; const railJson = fetch('data/rail.json').then(r => r.json()); railJson.then(j => { rails = new Rails(j); }).catch(() => {});
 const planes = new Planes();
+// live SNCF trains (GTFS-RT, REST only) and the stations board
+let live = null, selStation = null; const POLL_MS = 120000; // live SNCF feed polled every 2 minutes
 const metro = new Metro(await fetch('data/metro.json').then(r => r.ok ? r.json() : []).catch(() => []));
 const have = new Set(man.chunks), chunks = new Map(), traffic = new Traffic();
 const ZMIN = 0.05, ZMAX = 10, ZOV = 0.2; // below ZOV only the prebuilt overview image is drawn
@@ -34,6 +37,43 @@ addEventListener('resize', resize); resize();
 // ---------------------------------------------------------------- places + minimap
 const placesEl = document.getElementById('places');
 for (const p of man.places) { const b = document.createElement('button'); b.textContent = p.name; b.onclick = () => flyTo(p.e, p.n, p.name === 'Toulouse' ? .9 : 1.1); placesEl.append(b); }
+const stBtn = document.getElementById('stBtn'), stPanel = document.getElementById('stPanel'), stList = document.getElementById('stList'), boardEl = document.getElementById('board');
+function syncStations() { // the station list comes from the SNCF open-data API: fill it as soon as it is available
+  const sts = live.stations(); stBtn.hidden = !sts.length;
+  if (!stList.children.length) for (const st of sts) { const b = document.createElement('button'); b.textContent = st.name; b.dataset.idx = st.idx; b.onclick = () => { selStation = st; flyTo(st.e, st.n, 1.4); renderBoard(); }; stList.append(b); }
+}
+function renderBoard() {
+  for (const b of stList.children) b.classList.toggle('sel', !!selStation && b.dataset.idx === selStation.idx);
+  if (stPanel.hidden || !selStation) { boardEl.replaceChildren(); return; }
+  const rows = live.board(selStation.idx), h = document.createElement('h2'), info = document.createElement('p'); h.textContent = selStation.name; boardEl.replaceChildren(h);
+  info.className = 'info'; info.textContent = live.stamp() ? `temps réel SNCF · mis à jour ${live.stamp()}${live.err ? ' (service indisponible)' : ''}` : 'chargement…'; boardEl.append(info);
+  if (!rows.length) { const p = document.createElement('p'); p.textContent = 'Aucun départ annoncé pour le moment'; boardEl.append(p); return; }
+  for (const r of rows) {
+    const d = document.createElement('div'), late = Math.round(r.delaySec / 60);
+    d.textContent = `${r.time}  ${r.ty} ${r.n} → ${r.to}`;
+    if (late > 0) { const l = document.createElement('b'); l.textContent = ` +${late} min`; d.append(l); }
+    boardEl.append(d);
+  }
+}
+async function pollLive() { await live.refresh(); syncStations(); renderBoard(); }
+railJson.then(j => {
+  live = new Live(j.ways); pollLive(); stBtn.onclick = () => { stPanel.hidden = !stPanel.hidden; renderBoard(); };
+  addEventListener('keydown', e => { if (e.key === 'Escape') stPanel.hidden = true; });
+  setInterval(() => { if (!document.hidden) pollLive(); }, POLL_MS); setInterval(renderBoard, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() / 1000 - live.updated > POLL_MS / 1000) pollLive(); });
+}).catch(e => console.warn('live trains', e));
+function drawLabels(sched, toS) {
+  ctx.font = '11px ui-monospace,Menlo,Consolas,monospace'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  const pill = (sx, sy, text, bg) => { const w = ctx.measureText(text).width + 10; if (sx < -w || sx > W + w || sy < -20 || sy > H + 20) return; ctx.fillStyle = bg; ctx.fillRect(Math.round(sx - w / 2), Math.round(sy - 8), w, 16); ctx.fillStyle = '#fff'; ctx.fillText(text, Math.round(sx), Math.round(sy)); };
+  if (cam.z > .45 && rails) for (const x of sched) {
+    if (x.s < 0 || x.s > x.route.len) continue;
+    const [e, n] = rails.schedPos(x), [sx, sy] = toS(e, n, 6), late = Math.round(x.delaySec / 60);
+    ctx.fillStyle = '#fffc'; ctx.fillRect(Math.round(sx), Math.round(sy - 26), 1, 24);
+    pill(sx, sy - 34, `${x.ty} ${x.n}${late > 0 ? ' +' + late : ''}`, late >= 5 ? '#b8431fe6' : '#20263ae6');
+  }
+  if (selStation && !stPanel.hidden) { const [sx, sy] = toS(selStation.e, selStation.n, 0); ctx.fillStyle = '#ffd6c0'; ctx.fillRect(Math.round(sx) - 2, Math.round(sy) - 2, 5, 5); pill(sx, sy - 14, selStation.name, '#c4553aee'); }
+  ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+}
 function flyTo(e, n, z) { const [x, y] = toIso(e, n, 0); Object.assign(tgt, { x, y, z, on: true }); }
 const mw = mini.width, mh = Math.round(mw * (man.y1 - man.y0) / (man.x1 - man.x0)); mini.height = mh;
 const miniBase = document.createElement('canvas'); miniBase.width = man.mini.w; miniBase.height = man.mini.h;
@@ -215,13 +255,15 @@ function loop(now) {
   }
   rs1();
   // traffic sits between ground and buildings so that buildings/trees occlude cars
-  const sim = cam.z > .45, loaded = new Set(vis.filter(c => c.ready).map(c => c.key));
+  let sched = []; const sim = cam.z > .45, loaded = new Set(vis.filter(c => c.ready).map(c => c.key));
   if (sim) {
     const inView = (e, n, f = 1) => { const [sx, sy] = toS(e, n); const m = f === 1 ? .1 : .45; return sx > -W * m && sx < W * (1 + m) && sy > -H * m && sy < H * (1 + m); };
     const km2 = (W / cam.z) * (H / cam.z) / K / 1e6;
     traffic.update(dt, loaded, inView, Math.min(450, Math.round(40 + 380 * km2)));
-    metro.update(dt, inView); if (rails) { rails.update(dt, inView, Math.hypot(W, H) / cam.z * .9); }
-    if (rails) rails.draw(ctx, toS, cam.z); traffic.draw(ctx, toS, cam.z, isoActive ? 'ground' : 'all'); traffic.drawLights(ctx, toS, cam.z, W, H);
+    sched = live ? live.active() : [];
+    if (rails) { rails.blockers = sched.map(x => rails.schedPos(x)); rails.update(dt, inView, Math.hypot(W, H) / cam.z * .9); }
+    metro.update(dt, inView);
+    if (rails) rails.draw(ctx, toS, cam.z, sched); traffic.draw(ctx, toS, cam.z, isoActive ? 'ground' : 'all'); traffic.drawLights(ctx, toS, cam.z, W, H);
   } else if (traffic.cars.length) { for (const c of traffic.cars) { const i = c.e.cars.indexOf(c); if (i >= 0) c.e.cars.splice(i, 1); } traffic.cars = []; }
   const order = vis.filter(c => c.ready).sort((a, b) => depth(b.cx * CH + 250, b.cy * CH + 250) - depth(a.cx * CH + 250, a.cy * CH + 250));
   if (isoActive && cam.z > .45) { drawIso(true, frame); traffic.draw(ctx, toS, cam.z, 'bridge'); } // photo foreground (surfaces in front of roads) hides cars; bridge decks are in it, so their cars are drawn after, lifted to the deck
@@ -234,7 +276,8 @@ function loop(now) {
   }
   if (sim && isoActive) metro.draw(ctx, toS, cam.z, null, CH); // photo view: the viaduct is in the photo, trains ride on it
   updateFlocks(vis, t); drawFlocks(toS, t);
+  drawLabels(sched, toS);
   if (frame % 6 === 0) { drawMini(); status.textContent = `zoom ${cam.z.toFixed(2)} · voitures ${traffic.cars.length} · tuiles ${loaded.size}/${vis.length}${loading + pending ? ' · chargement…' : ''}`; }
 }
 requestAnimationFrame(loop);
-window.__cam = cam; window.__dbg = { chunks, traffic };
+window.__cam = cam; window.__dbg = { chunks, traffic, get live() { return live; } };

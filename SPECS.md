@@ -6,6 +6,9 @@
 3. **overview** (`scripts/overview.mjs`): software-rasterizes the whole city at 0.15 px/m to `overview.png` and adds `ov` to the manifest.
 4. **client** (`public/js`): loads visible chunks lazily, renders them to canvases, animates on top.
 
+## Live SNCF trains (`gtfsrt.js`, `railnet.js`, `live.js`, `rail.js`, `main.js`)
+No build step or stored timetable. `live.js` polls the SNCF GTFS-RT trip updates every 120 s (hand-written protobuf reader, `gtfsrt.js`), keeps trips with a stop in a map station (the 16 stations come from the open-data `gares-de-voyageurs` bbox query; other station names/positions from `liste-des-gares`, cached in localStorage), and decodes type/number from the trip id (`OCESN8501F1187_F:OUI:...`; coaches skipped). Each stop has estimated absolute times (arrival, departure). `railnet.js` joins the `rail.json` ways into a vertex graph (way ends < 12 m apart, plus the closest tips of separate pieces < 130 m: tunnels), snaps stations (<= 150 m) and runs Dijkstra between consecutive stops. A trip coming from / going to outside the map is extended along the track to the way end near the map edge (`exits`) closest to the outside stop (25 m/s). Anchors `[route distance, epoch s]` (two per stop) are interpolated every frame (`Live.active`), so trains move smoothly between polls; delays shown are the feed's per-stop delay (ignored above 6 h). `rail.js` draws the consist centred on the distance (TGV/OUIGO 10 cars, TER loco+3, IC loco+6), labels are drawn last in `main.js`. Random trains do not spawn near a live train and vanish within 80 m of one.
+
 ## Coordinates & camera (`proj.js`, `scripts/common.mjs`)
 - World: `e` east, `n` north, meters from origin (43.6045 N, 1.444 E, Capitole). Extent lat 43.52-43.68, lon 1.30-1.58.
 - Camera: orthographic, rotation 15 deg, tilt 45 deg: `X = e*cos - n*sin`, `Y = -(n*cos + e*sin)*0.7071 - z*0.7071`. Depth (painter order, far first) = `n*cos + e*sin`.

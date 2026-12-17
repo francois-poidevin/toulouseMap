@@ -12,12 +12,17 @@ function consist(kind) { // [type, colour, reversed] from head to tail
   for (let i = 0; i < n; i++) u.push(flat ? ['flat', pick(CONT), 0] : ['wagon', pick(FRT), 0]);
   return u;
 }
+const SCHED = { TGV: ['#c9ced6', 8], OUIGO: ['#e0388c', 8], TER: ['#b8315a', 3], IC: ['#3d6b4a', 6] }; // real timetable trains: colour, cars
+function schedConsist(ty) {
+  const [col, n] = SCHED[ty] || SCHED.TER;
+  return ty === 'TGV' || ty === 'OUIGO' ? [['tgvhead', col, 0], ...Array(n).fill(['tgv', col, 0]), ['tgvhead', col, 1]] : [['loco', col, 0], ...Array(n).fill(['coach', '', 0])];
+}
 const SPEED = { tgv: 38, loco: 24, freight: 15 };
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 export class Rails {
   constructor({ ways, stations = [] }) {
-    this.ways = ways.filter(p => p.length >= 4); this.stations = stations; this.trains = []; this.spawnT = 1;
+    this.ways = ways.filter(p => p.length >= 4); this.stations = stations; this.trains = []; this.spawnT = 1; this.blockers = []; // [e, n] centres of timetable trains
     this.node = new Map(); const k = (p, i) => p[i] + ',' + p[i + 1];
     this.ways.forEach((p, i) => { for (const [e, end] of [[k(p, 0), 0], [k(p, p.length - 2), 1]]) (this.node.get(e) || this.node.set(e, []).get(e)).push([i, end]); });
     this.mid = this.ways.map(p => { const m = p.length >> 2 << 1; return [p[m], p[m + 1]]; });
@@ -45,6 +50,7 @@ export class Rails {
     const total = cons.reduce((a, [t]) => a + this.L(t) + GAP, 0), bk = this.walk(w, -d, spanM + total), back = bk.slice().reverse(), fw = this.walk(w, d, spanM * 2 + total);
     const route = back.concat(fw.slice(this.ways[w].length / 2)), cum = [0]; for (let i = 1; i < route.length; i++) cum.push(cum[i - 1] + dist(route[i], route[i - 1]));
     if (cum[cum.length - 1] < total + 50) return;
+    for (const b of this.blockers) if (route.some(p => dist(p, b) < 150)) return; // a timetable train is about: keep clear of it
     const ways = new Set([...bk.used, ...fw.used]);
     for (const o of this.trains) for (const x of ways) if (o.ways.has(x)) return; // a track is never shared by two trains
     const t = { route, cum, len: cum[cum.length - 1], cons, total, s: total, v: 0, vc: SPEED[kind] * (.85 + Math.random() * .3), ways, seen: false, hidden: 0, age: 0, dwell: 0, stops: [] };
@@ -57,6 +63,7 @@ export class Rails {
     }
     t.v = t.vc; this.trains.push(t);
   }
+  schedPos(x) { return this.at({ route: x.route.pts, cum: x.route.cum, len: x.route.len }, x.s); } // -> e, n, heading
   L(t) { return { loco: 17, coach: 18, tgvhead: 18, tgv: 18, wagon: 14, flat: 14 }[t]; }
   at(t, s) { // -> e, n, heading
     s = Math.max(0, Math.min(t.len, s)); let i = 1; while (i < t.cum.length - 1 && t.cum[i] < s) i++;
@@ -78,12 +85,22 @@ export class Rails {
       t.s += t.v * dt;
       let on = false; for (const f of [0, .25, .5, .75, 1]) { const [e, n] = this.at(t, t.s - f * t.total); if (inView(e, n, 1.7)) { on = true; break; } }
       if (on) { t.seen = true; t.hidden = 0; } else t.hidden += dt;
-      t.done = t.s - t.total > t.len || (t.seen && t.hidden > 3) || t.age > 240;
+      for (const b of this.blockers) if (dist(this.at(t, t.s - t.total / 2), b) < 80) t.done = true; // never drive through a timetable train
+      t.done = t.done || t.s - t.total > t.len || (t.seen && t.hidden > 3) || t.age > 240;
     }
     this.trains = this.trains.filter(t => !t.done);
   }
-  draw(ctx, toS, scale) {
+  draw(ctx, toS, scale, sched = []) { // sched: Sncf.active() items, train centred on route distance s
     const k = scale / SS, list = [];
+    for (const x of sched) {
+      const cons = schedConsist(x.ty), tt = { route: x.route.pts, cum: x.route.cum, len: x.route.len }, total = cons.reduce((a, [t]) => a + this.L(t) + GAP, 0);
+      let off = 0;
+      for (const [type, color, rev] of cons) {
+        const L = this.L(type), c = x.s + total / 2 - off - L / 2; off += L + GAP;
+        if (c < 0 || c > tt.len) continue;
+        const [e, n, hd] = this.at(tt, c); list.push([depth(e, n), e, n, hd + (rev ? Math.PI : 0), type, color]);
+      }
+    }
     for (const t of this.trains) {
       let off = 0;
       for (const [type, color, rev] of t.cons) {

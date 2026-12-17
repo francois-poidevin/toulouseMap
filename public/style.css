@@ -23,3 +23,14 @@ footer a{color:#ffd6c0}
 .sw input:checked+.trk{background:#c4553a}
 .sw input:checked+.trk::after{transform:translateX(16px)}
 .sw input:focus-visible+.trk{outline:2px solid #ffd6c0}
+
+#stBtn{display:block;font:inherit;font-size:11px;margin-top:6px;padding:3px 9px;border:1px solid #ffd6c0;background:#c4553a;color:#fff;border-radius:3px;cursor:pointer}
+#stBtn[hidden],#stPanel[hidden]{display:none}
+#stPanel{margin-top:6px;max-height:58vh;overflow:auto;width:min(360px,80vw);background:#20263aeb;border:1px solid #fff5;border-radius:4px;padding:8px;font-size:11px;text-shadow:none;touch-action:pan-y}
+#stList{display:flex;flex-wrap:wrap;gap:4px}
+#stList button{font:inherit;font-size:11px;padding:2px 6px;border:1px solid #fff4;background:#0003;color:#fff;border-radius:3px;cursor:pointer}
+#stList button:hover,#stList button.sel{background:#c4553a}
+#board h2{margin:10px 0 4px;font-size:13px;color:#ffd6c0}
+#board div{padding:2px 0;border-top:1px solid #fff2;white-space:pre-wrap}
+#board b{color:#ffb35c}
+#board p{margin:4px 0}#board p.info{font-size:10px;opacity:.7}
