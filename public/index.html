@@ -6,6 +6,18 @@
 <canvas id="map"></canvas>
 <div class="tilt top"></div><div class="tilt bottom"></div>
 <header><h1>PIXEL TOULOUSE</h1><p>La ville rose en pixel art isométrique — Toulouse &amp; communes voisines</p><div id="places"></div><button id="stBtn" hidden>Gares SNCF</button><aside id="stPanel" hidden><div id="stList"></div><div id="board"></div></aside><label id="isoSw" class="sw" hidden>Vue pixel art OSM<input type="checkbox" id="isoTgl"><span class="trk"></span>Vue photo IGN</label></header>
+<button id="helpBtn" aria-label="À propos" aria-haspopup="dialog">?</button>
+<div id="helpOv" hidden><div id="helpPanel" role="dialog" aria-modal="true" aria-labelledby="helpT"><button id="helpX" aria-label="Fermer">×</button>
+<h2 id="helpT">À propos de Pixel Toulouse</h2>
+<p>Pixel Toulouse est une carte isométrique en pixel art de Toulouse et des communes voisines, dessinée dans le navigateur à partir de données ouvertes : bâtiments extrudés, toits en terre cuite, ombres, arbres, circulation, métro, trains et avions. Déplacez-vous au glisser, zoomez à la molette.</p>
+<h3>D'où viennent les données</h3>
+<ul>
+<li><b>OpenStreetMap</b> : bâtiments, routes, voies ferrées, eaux, végétation, arbres (extrait OpenStreetMap France, © contributeurs OSM). Dessiné de façon procédurale.</li>
+<li><b>IGN</b> : photos aériennes BD ORTHO et hauteurs LiDAR HD pour la « Vue photo IGN » et pour les bâtiments absents d'OSM (Licence Ouverte).</li>
+<li><b>SNCF (temps réel)</b> : flux GTFS-RT des mises à jour de trajets (transport.data.gouv.fr) et API Open Data SNCF pour les gares et destinations. Les trains « étiquetés » circulent selon les horaires et retards réels, actualisés toutes les 2 minutes.</li>
+<li><b>Simulé</b> : voitures, feux, oiseaux, métro ligne A, avions et trains aléatoires sont générés pour l'ambiance, ils ne reflètent pas la réalité.</li>
+</ul>
+<p class="info">Exploration technique : ne pas s'y fier pour se déplacer.</p></div></div>
 <canvas id="mini" width="200" height="164"></canvas>
 <div id="status"></div>
 <footer>Données © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · rendu procédural · photos <a href="https://geoservices.ign.fr" target="_blank">© IGN</a> (BD ORTHO, LiDAR HD) · horaires <a href="https://data.sncf.com" target="_blank">© SNCF</a> · trafic et oiseaux simulés</footer>

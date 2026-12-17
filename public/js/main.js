@@ -55,10 +55,14 @@ function renderBoard() {
     boardEl.append(d);
   }
 }
+const helpOv = document.getElementById('helpOv');
+document.getElementById('helpBtn').onclick = () => { helpOv.hidden = false; };
+document.getElementById('helpX').onclick = () => { helpOv.hidden = true; };
+helpOv.onclick = e => { if (e.target === helpOv) helpOv.hidden = true; };
+addEventListener('keydown', e => { if (e.key === 'Escape') { helpOv.hidden = true; stPanel.hidden = true; } });
 async function pollLive() { await live.refresh(); syncStations(); renderBoard(); }
 railJson.then(j => {
   live = new Live(j.ways); pollLive(); stBtn.onclick = () => { stPanel.hidden = !stPanel.hidden; renderBoard(); };
-  addEventListener('keydown', e => { if (e.key === 'Escape') stPanel.hidden = true; });
   setInterval(() => { if (!document.hidden) pollLive(); }, POLL_MS); setInterval(renderBoard, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() / 1000 - live.updated > POLL_MS / 1000) pollLive(); });
 }).catch(e => console.warn('live trains', e));

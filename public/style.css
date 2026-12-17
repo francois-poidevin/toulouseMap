@@ -34,3 +34,15 @@ footer a{color:#ffd6c0}
 #board div{padding:2px 0;border-top:1px solid #fff2;white-space:pre-wrap}
 #board b{color:#ffb35c}
 #board p{margin:4px 0}#board p.info{font-size:10px;opacity:.7}
+
+#helpBtn{position:fixed;top:14px;right:14px;width:34px;height:34px;border-radius:50%;border:1px solid #ffd6c0;background:#c4553a;color:#fff;font:bold 18px ui-monospace,Menlo,Consolas,monospace;cursor:pointer;z-index:3;padding:0}
+#helpBtn:hover{background:#e0694c}
+#helpOv{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#0008;touch-action:auto}
+#helpOv[hidden]{display:none}
+#helpPanel{position:relative;width:min(560px,90vw);max-height:84vh;overflow:auto;background:#20263af5;border:1px solid #fff5;border-radius:6px;padding:18px 20px;font-size:12px;line-height:1.5;touch-action:pan-y}
+#helpPanel h2{margin:0 0 8px;font-size:16px;color:#ffd6c0;letter-spacing:.08em}
+#helpPanel h3{margin:14px 0 4px;font-size:13px;color:#ffb35c}
+#helpPanel p{margin:6px 0}#helpPanel p.info{font-size:10px;opacity:.7}
+#helpPanel ul{margin:4px 0;padding-left:18px}#helpPanel li{margin:4px 0}
+#helpPanel b{color:#ffd6c0}
+#helpX{position:absolute;top:6px;right:8px;background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
