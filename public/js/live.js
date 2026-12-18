@@ -1,11 +1,10 @@
 import { decodeTripUpdates } from './gtfsrt.js';
 import { RailNet } from './railnet.js';
+import { proj } from './geo.js';
 // Live SNCF trains: GTFS-RT trip updates (absolute stop times, REST, no stored timetable) -> trains on the OSM track + departures boards.
 // Station names/positions come from the SNCF open-data REST API (Opendatasoft), cached in localStorage.
 export const RT_URL = 'https://proxy.transport.data.gouv.fr/resource/sncf-gtfs-rt-trip-updates';
 const ODS = 'https://ressources.data.sncf.com/api/explore/v2.1/catalog/datasets/', BOUNDS = { s: 43.52, n: 43.68, w: 1.30, e: 1.58 };
-const LAT0 = 43.6045, LON0 = 1.444, MX = 111320 * Math.cos(LAT0 * Math.PI / 180), MY = 110950; // same projection as scripts/common.mjs
-const proj = (lat, lon) => [Math.round((lon - LON0) * MX * 10) / 10, Math.round((lat - LAT0) * MY * 10) / 10];
 const TYPES = { TER: 'TER', OUI: 'TGV', OGO: 'OUIGO', IC: 'IC', ICN: 'IC' }; // trip-id type code -> label (coaches such as CTE are skipped)
 const NAMES = { 87391003: 'Paris Montparnasse' }; // missing from the open-data lists
 const EXT_SPEED = 25, MAX_DELAY = 6 * 3600, uic = id => id.split('-').pop();

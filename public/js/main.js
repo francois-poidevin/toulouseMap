@@ -4,6 +4,7 @@ import { Traffic } from './traffic.js';
 import { Metro } from './metro.js';
 import { Rails } from './rail.js';
 import { Live } from './live.js';
+import { City, BIKE_POLL_MS } from './city.js';
 import { Planes } from './planes.js';
 
 const cv = document.getElementById('map'), ctx = cv.getContext('2d'), mini = document.getElementById('mini'), mctx = mini.getContext('2d'), status = document.getElementById('status');
@@ -12,6 +13,10 @@ const cam = { x: 0, y: 0, z: 0.9 }, tgt = { x: 0, y: 0, z: 0.9, on: false };
 const man = await (await fetch('data/manifest.json')).json();
 let rails = null; const railJson = fetch('data/rail.json').then(r => r.json()); railJson.then(j => { rails = new Rails(j); }).catch(() => {});
 const planes = new Planes();
+const city = new City(); // roadworks (once), VeloToulouse (every 5 min), selective-collection trucks: open REST APIs, client side only
+city.loadWorks(); city.loadBikes(); city.loadTrash();
+setInterval(() => { if (!document.hidden) city.loadBikes(); }, BIKE_POLL_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() / 1000 - city.bikeAt > BIKE_POLL_MS / 1000) city.loadBikes(); });
 // live SNCF trains (GTFS-RT, REST only) and the stations board
 let live = null, selStation = null; const POLL_MS = 120000; // live SNCF feed polled every 2 minutes
 const metro = new Metro(await fetch('data/metro.json').then(r => r.ok ? r.json() : []).catch(() => []));
@@ -33,6 +38,7 @@ const saveHash = () => { clearTimeout(hashT); hashT = setTimeout(() => { const [
 
 function resize() { W = innerWidth; H = innerHeight; cv.width = W * DPR; cv.height = H * DPR; cv.style.width = W + 'px'; cv.style.height = H + 'px'; }
 addEventListener('resize', resize); resize();
+const toScreen = (e, n, z = 0) => [((e * C - n * S) - cam.x) * cam.z + W / 2, ((-(n * C + e * S) * K - z * K) - cam.y) * cam.z + H / 2];
 
 // ---------------------------------------------------------------- places + minimap
 const placesEl = document.getElementById('places');
@@ -59,7 +65,7 @@ const helpOv = document.getElementById('helpOv');
 document.getElementById('helpBtn').onclick = () => { helpOv.hidden = false; };
 document.getElementById('helpX').onclick = () => { helpOv.hidden = true; };
 helpOv.onclick = e => { if (e.target === helpOv) helpOv.hidden = true; };
-addEventListener('keydown', e => { if (e.key === 'Escape') { helpOv.hidden = true; stPanel.hidden = true; } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { helpOv.hidden = true; stPanel.hidden = true; city.select(null); } });
 async function pollLive() { await live.refresh(); syncStations(); renderBoard(); }
 railJson.then(j => {
   live = new Live(j.ways); pollLive(); stBtn.onclick = () => { stPanel.hidden = !stPanel.hidden; renderBoard(); };
@@ -98,16 +104,17 @@ function drawMini() {
 mini.addEventListener('pointerdown', ev => { const r = mini.getBoundingClientRect(); const e = man.x0 + (ev.clientX - r.left) / r.width * (man.x1 - man.x0), n = man.y0 + (1 - (ev.clientY - r.top) / r.height) * (man.y1 - man.y0); flyTo(e, n, Math.max(cam.z, .5)); ev.stopPropagation(); });
 
 // ---------------------------------------------------------------- input
-const ptrs = new Map(); let vel = [0, 0], pinch = 0;
+const ptrs = new Map(); let vel = [0, 0], pinch = 0, tap = null;
 const zoomAt = (px, py, f) => { const nz = Math.min(ZMAX, Math.max(ZMIN, cam.z * f)); const ix = cam.x + (px - W / 2) / cam.z, iy = cam.y + (py - H / 2) / cam.z; cam.z = nz; cam.x = ix - (px - W / 2) / nz; cam.y = iy - (py - H / 2) / nz; tgt.on = false; saveHash(); };
-cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); tgt.on = false; vel = [0, 0]; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
+cv.addEventListener('pointerdown', e => { tap = ptrs.size ? null : { x: e.clientX, y: e.clientY, at: performance.now() }; cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); tgt.on = false; vel = [0, 0]; if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); } });
 cv.addEventListener('pointermove', e => {
   const p = ptrs.get(e.pointerId); if (!p) return;
+  if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 6) tap = null;
   const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
   if (ptrs.size === 1) { cam.x -= dx / cam.z; cam.y -= dy / cam.z; vel = [dx / cam.z, dy / cam.z]; saveHash(); }
   else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinch); pinch = d; }
 });
-const up = e => { ptrs.delete(e.pointerId); pinch = 0; };
+const up = e => { ptrs.delete(e.pointerId); pinch = 0; if (tap && e.type === 'pointerup' && performance.now() - tap.at < 600) city.select(city.hit(tap.x, tap.y, toScreen, W, H, performance.now() / 1000)); tap = null; };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0016))); }, { passive: false });
 addEventListener('keydown', e => {
@@ -267,21 +274,22 @@ function loop(now) {
     sched = live ? live.active() : [];
     if (rails) { rails.blockers = sched.map(x => rails.schedPos(x)); rails.update(dt, inView, Math.hypot(W, H) / cam.z * .9); }
     metro.update(dt, inView);
-    if (rails) rails.draw(ctx, toS, cam.z, sched); traffic.draw(ctx, toS, cam.z, isoActive ? 'ground' : 'all'); traffic.drawLights(ctx, toS, cam.z, W, H);
+    if (rails) rails.draw(ctx, toS, cam.z, sched); city.update(dt, inView); city.draw(ctx, toS, cam.z, W, H, t); traffic.draw(ctx, toS, cam.z, isoActive ? 'ground' : 'all'); traffic.drawLights(ctx, toS, cam.z, W, H);
   } else if (traffic.cars.length) { for (const c of traffic.cars) { const i = c.e.cars.indexOf(c); if (i >= 0) c.e.cars.splice(i, 1); } traffic.cars = []; }
   const order = vis.filter(c => c.ready).sort((a, b) => depth(b.cx * CH + 250, b.cy * CH + 250) - depth(a.cx * CH + 250, a.cy * CH + 250));
   if (isoActive && cam.z > .45) { drawIso(true, frame); traffic.draw(ctx, toS, cam.z, 'bridge'); } // photo foreground (surfaces in front of roads) hides cars; bridge decks are in it, so their cars are drawn after, lifted to the deck
   const rs2 = isoActive ? clipOut(toS) : () => {};
   for (const ch of order) { blit(ch, 1); if (sim && !isoActive) metro.draw(ctx, toS, cam.z, ch.key, CH); blit(ch, 2); }
   rs2();
+  if (sim) city.drawTop(ctx, toS, cam.z, W, H);
   if (cam.z >= ZOV) { // planes fly above everything
     const inV = (e, n, f = 1) => { const [sx, sy] = toS(e, n); const m = f === 1 ? .1 : .45; return sx > -W * m && sx < W * (1 + m) && sy > -H * m && sy < H * (1 + m); };
     planes.update(dt, inV, Math.hypot(W, H) / cam.z * .9); planes.draw(ctx, toS, cam.z);
   }
   if (sim && isoActive) metro.draw(ctx, toS, cam.z, null, CH); // photo view: the viaduct is in the photo, trains ride on it
   updateFlocks(vis, t); drawFlocks(toS, t);
-  drawLabels(sched, toS);
+  drawLabels(sched, toS); city.drawLabel(ctx, toS, W, H);
   if (frame % 6 === 0) { drawMini(); status.textContent = `zoom ${cam.z.toFixed(2)} · voitures ${traffic.cars.length} · tuiles ${loaded.size}/${vis.length}${loading + pending ? ' · chargement…' : ''}`; }
 }
 requestAnimationFrame(loop);
-window.__cam = cam; window.__dbg = { chunks, traffic, get live() { return live; } };
+window.__cam = cam; window.__dbg = { chunks, traffic, toScreen, get live() { return live; }, get city() { return city; } };
