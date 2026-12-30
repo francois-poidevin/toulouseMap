@@ -128,7 +128,7 @@ const loadQ = []; let loading = 0;
 function pumpLoads() {
   while (loading < 8 && loadQ.length) {
     const ch = loadQ.shift(); loading++;
-    fetch(`data/c/${ch.key}.json`).then(r => r.json()).then(j => { ch.data = j; prepChunk(ch); traffic.addChunk(ch); ch.ready = true; }).catch(() => { ch.failed = true; }).finally(() => { loading--; pumpLoads(); });
+    fetch(`data/c/${ch.key}.json`).then(r => r.json()).then(j => { ch.data = j; prepChunk(ch); traffic.addChunk(ch); city.addRoads(j.r); ch.ready = true; }).catch(() => { ch.failed = true; }).finally(() => { loading--; pumpLoads(); });
   }
 }
 function getChunk(cx, cy) {

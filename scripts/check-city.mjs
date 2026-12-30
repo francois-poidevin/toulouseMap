@@ -31,6 +31,11 @@ c.trucks[0].seen = true; c.update(1, () => false); c.update(1, () => false); c.u
 
 const s = { bikes: 5, renting: true }; assert.equal(c.bikeColor(s), '#2fae5a'); assert.equal(c.bikeColor({ bikes: 0, renting: true }), '#d8352a'); assert.equal(c.bikeColor({ bikes: 2, renting: true }), '#f0a21e'); assert.equal(c.bikeColor({ bikes: 5, renting: false }), '#8d9096');
 
+c.stations.set('1', { e: 50, n: 8, h: 0 }); // racks align with the nearest street, whatever order chunks arrive in
+c.addRoads([[5, 0, 0, [80, 0, 80, 100]], [7, 0, 0, [40, 9, 60, 10]]]); c.addRoads([[5, 0, 0, [0, 0, 70, 70]]]); c.addRoads([[5, 0, 0, [0, 0, 100, 0]]]);
+assert.equal(c.stations.get('1').h, 0, 'parallel to the closest street, service alley ignored');
+c.stations.set('2', { e: 78, n: 50, h: 0 }); c.alignBikes(c.roads[0]); assert.equal(c.stations.get('2').h, 8, 'north-south street');
+
 if (!process.argv.includes('--offline')) {
   globalThis.localStorage = undefined;
   const live = new City(); await Promise.all([live.loadWorks(), live.loadBikes(), live.loadTrash()]);

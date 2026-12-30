@@ -45,8 +45,20 @@ export function lamps(type, front) {
   const [L, W] = VEH[type], x = front ? L / 2 + .03 : -L / 2 - .03;
   return mergeGeometries([-1, 1].map(s => new THREE.BoxGeometry(.08, .18, .4).translate(x, .75, s * W * .32)));
 }
+const railSize = type => [{ loco: 17, coach: 18, tgvhead: 18, tgv: 18, wagon: 14, flat: 14, metro: 13 }[type], type === 'metro' ? 2.3 : 2.9];
+// lit window panes on both sides, over the dark window band (passenger cars only; locomotives and freight: null)
+export function trainWindows(type) {
+  if (!['coach', 'tgv', 'metro'].includes(type)) return null;
+  const [L, W] = railSize(type), p = [];
+  for (let x = -L / 2 + 1.5; x <= L / 2 - 1.5; x += 1.4) for (const s of [-1, 1]) p.push(new THREE.BoxGeometry(.95, .6, .04).translate(x, 2.55, s * (W / 2 + .05)));
+  return mergeGeometries(p);
+}
+export function trainLamps(type) { // the two headlights of a leading unit
+  const [L, W] = railSize(type);
+  return mergeGeometries([-1, 1].map(s => new THREE.BoxGeometry(.1, .35, .45).translate(L / 2 + .05, 1.4, s * W * .27)));
+}
 export function railUnit(type, hi) {
-  const L = { loco: 17, coach: 18, tgvhead: 18, tgv: 18, wagon: 14, flat: 14, metro: 13 }[type], W = type === 'metro' ? 2.3 : 2.9;
+  const [L, W] = railSize(type);
   if (!hi) return box(L, type === 'flat' ? 1.5 : 3, W, 0, .8, 0, '#ffffff');
   const p = [box(3, .7, W * .8, -L * .33, .2, 0, '#222428'), box(3, .7, W * .8, L * .33, .2, 0, '#222428')];
   if (type === 'flat') p.push(box(L, .3, W, 0, .9, 0, '#44464b'), box(L - 1.2, 2.5, W * .96, 0, 1.2, 0, '#ffffff'));
@@ -98,7 +110,9 @@ export function coneMaterial(color, strength) {
   });
 }
 export const lampCone = () => new THREE.ConeGeometry(2.6, 5, 16, 1, true).translate(.65, 2.4, 0);
-export const beamCone = () => new THREE.ConeGeometry(1.8, 11, 12, 1, true).translate(0, -5.5, 0).rotateZ(Math.PI / 2 - .05).translate(2.2, .8, 0);
+const beams = (x, y, z, r, len) => mergeGeometries([-z, z].map(s => new THREE.ConeGeometry(r, len, 12, 1, true).translate(0, -len / 2, 0).rotateZ(Math.PI / 2 - .05).translate(x, y, s))); // one cone per headlight, apex on the lamp
+export const beamCone = type => beams(VEH[type][0] / 2 + .05, .75, VEH[type][1] * .32, 1.2, 11);
+export const trainBeam = type => beams(railSize(type)[0] / 2 + .1, 1.4, railSize(type)[1] * .27, 2, 24);
 // radial falloff for the light pool under a street lamp
 export function glow() {
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);

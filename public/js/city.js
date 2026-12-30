@@ -61,7 +61,7 @@ export function buildSite(f) { // GeoJSON roadworks feature -> { props, items (s
 }
 
 export class City {
-  constructor() { this.works = []; this.stations = new Map(); this.segs = []; this.ends = new Map(); this.trucks = []; this.spawnT = 2; this.sel = null; this.bikeAt = 0; this.day = null; this.err = {}; }
+  constructor() { this.works = []; this.stations = new Map(); this.segs = []; this.ends = new Map(); this.trucks = []; this.spawnT = 2; this.sel = null; this.roads = []; this.bikeAt = 0; this.day = null; this.err = {}; }
 
   async loadWorks() {
     try {
@@ -74,7 +74,8 @@ export class City {
     try {
       if (!this.stations.size) {
         const info = await (await fetch(GBFS + 'station_information.json')).json();
-        for (const s of info.data.stations) { const [e, n] = proj(s.lat, s.lon); this.stations.set(String(s.station_id), { kind: 'bike', id: String(s.station_id), name: s.name, e, n, cap: s.capacity, h: (parseInt(s.station_id, 10) % 4) * 8 }); }
+        for (const s of info.data.stations) { const [e, n] = proj(s.lat, s.lon); this.stations.set(String(s.station_id), { kind: 'bike', id: String(s.station_id), name: s.name, e, n, cap: s.capacity, h: 0 }); }
+        for (const roads of this.roads) this.alignBikes(roads); // chunks loaded before the station list
       }
       const st = await (await fetch(GBFS + 'station_status.json')).json();
       for (const s of st.data.stations) {
@@ -84,6 +85,18 @@ export class City {
       }
       this.bikeAt = Date.now() / 1000; delete this.err.bikes;
     } catch (e) { this.err.bikes = String(e.message || e); console.warn('velotoulouse', e); }
+  }
+
+  addRoads(roads) { this.roads.push(roads); this.alignBikes(roads); } // called for every loaded chunk (roads: chunk `r`)
+  alignBikes(roads) { // turn each rack parallel to the nearest street within 60 m (service alleys, class 7, ignored)
+    for (const s of this.stations.values()) for (const [cls, , , p] of roads) {
+      if (cls === 7) continue;
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], f = Math.max(0, Math.min(1, ((s.e - p[i]) * dx + (s.n - p[i + 1]) * dy) / (dx * dx + dy * dy || 1)));
+        const d = Math.hypot(s.e - p[i] - dx * f, s.n - p[i + 1] - dy * f);
+        if (d < (s.roadDist ?? 60) && (dx || dy)) { s.roadDist = d; s.h = (Math.atan2(dy, dx) / (Math.PI * 2) + 1) % 1 * NH; } // fractional sprite heading: exactly parallel
+      }
+    }
   }
 
   async loadTrash() { // streets collected today

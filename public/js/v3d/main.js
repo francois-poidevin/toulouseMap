@@ -86,6 +86,7 @@ function setTime(h) {
   MAT.glass.emissiveIntensity = night * .7;
   MAT.pool.opacity = night; MAT.cone.uniforms.night.value = beamMat.uniforms.night.value = night;
   MAT.lamp.color.set(0xffc070).multiplyScalar(.25 + night * 5);
+  winMat.color.set(0xffd9a0).multiplyScalar(night * 2);
   headMat.color.set(0xfff2d0).multiplyScalar(.6 + night * 5); tailMat.color.set(0xff2a18).multiplyScalar(.5 + night * 3);
   exposure = THREE.MathUtils.lerp(.55, 1, night);
   bloom.strength = .25 + night * .55;
@@ -131,7 +132,7 @@ reflector.rotation.x = -Math.PI / 2; reflector.position.y = .125;
 
 // ---------------------------------------------------------------- moving things (same simulations as the 2D map)
 const traffic = new Traffic(), planes = new Planes(); let rails = null, metro = null;
-const headMat = new THREE.MeshBasicMaterial(), tailMat = new THREE.MeshBasicMaterial(), beamMat = M.coneMaterial(0xfff0d0, .12);
+const winMat = new THREE.MeshBasicMaterial(), headMat = new THREE.MeshBasicMaterial(), tailMat = new THREE.MeshBasicMaterial(), beamMat = M.coneMaterial(0xfff0d0, .12);
 const hdr = (c, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) });
 const signalMat = { g: hdr(0x30ff60, 4), y: hdr(0xffb020, 4), r: hdr(0xff2010, 4) }, strobeMat = hdr(0xffffff, 8);
 const pools = new Map(), dummy = new THREE.Object3D(), tint = new THREE.Color();
@@ -160,7 +161,7 @@ function moving(dt, t, dist) {
       put(pool(car.type + hi, () => M.vehicle(car.type, hi), MAT.metal, 500), x, y, z, hd, car.color);
       put(pool('head' + car.type, () => M.lamps(car.type, true), headMat, 500, false), x, y, z, hd);
       put(pool('tail' + car.type, () => M.lamps(car.type, false), tailMat, 500, false), x, y, z, hd);
-      if (hi && night > .2) put(pool('beam', M.beamCone, beamMat, 500, false), x, y, z, hd);
+      if (hi && night > .2) put(pool('beam' + car.type, () => M.beamCone(car.type), beamMat, 500, false), x, y, z, hd);
     }
     for (const nd of traffic.signals) if (inView(nd.e, nd.n)) for (const [e] of nd.sig) {
       const p = e.p, k = p.length, dx = p[k - 2] - p[k - 4], dy = p[k - 1] - p[k - 3], l = Math.hypot(dx, dy) || 1;
@@ -169,22 +170,29 @@ function moving(dt, t, dist) {
       put(pool('lamp' + st, () => new THREE.SphereGeometry(.19, 8, 6), signalMat[st], 600, false), x, { r: 3.65, y: 3.35, g: 3.05 }[st], z + .24, 0);
     }
   }
-  const unit = (type, color, e, y, n, hd) => put(pool('rail' + type + hi, () => M.railUnit(type, hi), MAT.metal, 200), e, y, -n, hd, color || '#c9ccd0');
+  const unit = (type, color, e, y, n, hd, lead) => {
+    const m = pool('rail' + type + hi, () => M.railUnit(type, hi), MAT.metal, 200); m.receiveShadow = true; // trains and metro darken in building shadows
+    put(m, e, y, -n, hd, color || '#c9ccd0');
+    if (night > .2 && ['coach', 'tgv', 'metro'].includes(type)) put(pool('win' + type, () => M.trainWindows(type), winMat, 200, false), e, y, -n, hd);
+    if (!lead) return;
+    put(pool('thead' + type, () => M.trainLamps(type), headMat, 50, false), e, y, -n, hd);
+    if (night > .2) put(pool('tbeam' + type, () => M.trainBeam(type), beamMat, 50, false), e, y, -n, hd);
+  };
   moveCity(dt, t, dist, span, inView, hi);
   if (rails && dist < 5000) {
     const trains = sched(); rails.blockers = trains.map(x => rails.schedPos(x));
     for (const x of trains) { // timetable trains, centred on their route distance
       const tr = { route: x.route.pts, cum: x.route.cum, len: x.route.len }, cons = schedConsist(x.ty), total = cons.reduce((a, [ty]) => a + rails.L(ty) + .4, 0); let off = 0;
-      for (const [type, color, rev] of cons) { const L = rails.L(type), c = x.s + total / 2 - off - L / 2; off += L + .4; if (c < 0 || c > tr.len) continue; const [e, n, hd] = rails.at(tr, c); if (inView(e, n, 2)) unit(type, color, e, 0, n, rev ? hd + Math.PI : hd); }
+      for (const [i, [type, color, rev]] of cons.entries()) { const L = rails.L(type), c = x.s + total / 2 - off - L / 2; off += L + .4; if (c < 0 || c > tr.len) continue; const [e, n, hd] = rails.at(tr, c); if (inView(e, n, 2)) unit(type, color, e, 0, n, rev ? hd + Math.PI : hd, i === 0); }
     }
     rails.update(dt, inView, span);
-    for (const tr of rails.trains) { let s = tr.s; for (const [type, color, rev] of tr.cons) { const L = rails.L(type), m = s - L / 2; if (m > 0 && m < tr.len) { const [e, n, hd] = rails.at(tr, m); unit(type, color, e, 0, n, rev ? hd + Math.PI : hd); } s -= L + .4; } }
+    for (const tr of rails.trains) { let s = tr.s; for (const [i, [type, color, rev]] of tr.cons.entries()) { const L = rails.L(type), m = s - L / 2; if (m > 0 && m < tr.len) { const [e, n, hd] = rails.at(tr, m); unit(type, color, e, 0, n, rev ? hd + Math.PI : hd, i === 0); } s -= L + .4; } }
   }
   if (metro && dist < 5000) {
     metro.update(dt, inView);
     for (const c of metro.chains) if (c.train) for (let j = 0; j < 2; j++) {
       const s = c.train.s - j * 13.5 - 6.75; if (s < 0 || s > c.len) continue;
-      const [e, n, hd, z] = metro.at(c, s); unit('metro', c.line === 'A' ? '#e0605a' : '#f0c050', e, z * 8, n, hd);
+      const [e, n, hd, z] = metro.at(c, s); unit('metro', c.line === 'A' ? '#e0605a' : '#f0c050', e, z * 8, n, hd, j === 0);
     }
   }
   planes.update(dt, (e, n) => Math.hypot(e - tx, n - tn) < 5000, 6000);
@@ -231,7 +239,7 @@ function stream(dist) {
   todo.sort((a, b) => a[0] - b[0]);
   const t0 = performance.now(); let pending = todo.length;
   for (const [, k, c, lod] of todo) {
-    if (!c.data) { if (!c.req && loading < 8) { loading++; c.req = json(`c/${k}.json`).then(d => { c.data = d; traffic.addChunk(c); }).catch(e => { console.error(e); c.req = null; }).finally(() => loading--); } continue; }
+    if (!c.data) { if (!c.req && loading < 8) { loading++; c.req = json(`c/${k}.json`).then(d => { c.data = d; traffic.addChunk(c); city.addRoads(d.r); }).catch(e => { console.error(e); c.req = null; }).finally(() => loading--); } continue; }
     if (performance.now() - t0 > 14) continue;
     const old = c.group; c.group = buildChunk(c, lod); scene.add(c.group); c.group.updateMatrixWorld(true); if (old) disposeChunk(old); waterDirty = true; pending--;
   }
