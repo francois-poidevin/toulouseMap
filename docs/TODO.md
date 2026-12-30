@@ -36,3 +36,9 @@ Feasibility checked on 2026-12-17, details in the conversation notes:
 - [ ] Add a scheduled check (CI) that runs `node scripts/check-live.mjs` and `node scripts/check-city.mjs` against the real endpoints to detect upstream changes early.
 - [ ] Confirm reuse terms for the data shown on a public site: SNCF open data, Toulouse Metropole (licence on each dataset), Cyclocity GBFS.
 - [ ] `public/js/main.js` has grown large (input, live trains UI, city layers wiring): consider splitting the UI panels into their own module.
+
+## New features (not started)
+- [ ] **Street lamps light the ground** (3D): the light should brighten the ground texture around each lamp. Today it is only a flat additive glow (`MAT.pool`, `js/v3d/world.js`). Real point lights are too costly at this lamp count; try a per-chunk light map or a term added to the ground materials.
+- [ ] **Trains pass under road bridges**: road bridges are only 0.6 m high in 3D (`js/v3d/world.js`), lower than a train. Needs raised decks with ramps where a road crosses rail, and matching car heights; check the draw order in 2D too.
+- [ ] **Keep rail tracks visible at far zoom**: 3D skips them at level of detail 0 (`js/v3d/world.js`); in 2D the overview image draws them too thin to read (`scripts/overview.mjs`, then `npm run build`).
+- [ ] **Live weather at the farthest zoom** (2D and 3D): clouds, rain, fog, snow, storms from a weather API, for example Open-Meteo (no key; check CORS and usage terms). Poll every 10-15 min, pause while the tab is hidden, keep the last value on failure, and credit the source in the footer.
