@@ -13,7 +13,7 @@ function consist(kind) { // [type, colour, reversed] from head to tail
   return u;
 }
 const SCHED = { TGV: ['#c9ced6', 8], OUIGO: ['#e0388c', 8], TER: ['#b8315a', 3], IC: ['#3d6b4a', 6] }; // real timetable trains: colour, cars
-function schedConsist(ty) {
+export function schedConsist(ty) {
   const [col, n] = SCHED[ty] || SCHED.TER;
   return ty === 'TGV' || ty === 'OUIGO' ? [['tgvhead', col, 0], ...Array(n).fill(['tgv', col, 0]), ['tgvhead', col, 1]] : [['loco', col, 0], ...Array(n).fill(['coach', '', 0])];
 }

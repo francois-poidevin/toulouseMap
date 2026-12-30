@@ -17,6 +17,12 @@ Controls: drag = pan, wheel / pinch = zoom, arrows and +/- = keyboard, place but
 The URL hash `#east_m,north_m,zoom` (meters from the Capitole) is shareable, e.g. `#0,0,2`.
 Traffic and birds appear above zoom ~0.45 / 0.7; lights above ~1.1.
 
+## 3D version
+The round **3D** / **2D** button above the minimap switches views, keeping the position. `http://localhost:8080/?view=3d` renders the same OSM chunk data fully in 3D with three.js (loaded from the jsDelivr CDN, no install or build). Drag = pan, right-drag = rotate/tilt, wheel = zoom, arrows and +/-; the slider sets the time of day. Same controls as the 2D map: place buttons, Gares SNCF board, help panel, minimap. URL: `#east,north,distance,azimuth,polar` (`&t=21` after `?view=3d` sets the hour).
+- Three levels of detail by camera distance: instanced blocks, extruded buildings with low-poly trees, then pitched roofs, roof details, street lamps and high-poly models.
+- Procedural PBR textures, instanced assets, planar water reflections when close, bloom, light cones / sun shafts, colour grading.
+- Moving cars, traffic lights, trains, metro, planes and birds reuse the 2D simulations. Live SNCF trains, roadworks, VeloToulouse stations and collection trucks use the same open APIs as the 2D map (click for details). Not ported: IGN photo layer.
+
 ## Rebuild the data
 ```bash
 curl -o data/haute_garonne.osm.pbf https://download.openstreetmap.fr/extracts/europe/france/midi_pyrenees/haute_garonne.osm.pbf

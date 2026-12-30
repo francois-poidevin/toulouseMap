@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Pixel Toulouse</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"></head>
+<title>Pixel Toulouse</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="v3d.css" id="skin" media="not all">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"}}</script></head>
 <body>
+<template id="v2d">
 <canvas id="map"></canvas>
 <div class="tilt top"></div><div class="tilt bottom"></div>
 <header><h1>PIXEL TOULOUSE</h1><p>La ville rose en pixel art isométrique — Toulouse &amp; communes voisines</p><div id="places"></div><button id="stBtn" hidden>Gares SNCF</button><aside id="stPanel" hidden><div id="stList"></div><div id="board"></div></aside><label id="isoSw" class="sw" hidden>Vue pixel art OSM<input type="checkbox" id="isoTgl"><span class="trk"></span>Vue photo IGN</label></header>
@@ -20,8 +22,51 @@
 <li><b>Simulé</b> : voitures, feux, oiseaux, métro ligne A, avions et trains aléatoires sont générés pour l'ambiance, ils ne reflètent pas la réalité.</li>
 </ul>
 <p class="info">Exploration technique : ne pas s'y fier pour se déplacer.</p></div></div>
-<canvas id="mini" width="200" height="164"></canvas>
+<div id="corner"><button id="viewBtn"></button><canvas id="mini" width="200" height="164"></canvas></div>
 <div id="status"></div>
 <footer>Données © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · rendu procédural · photos <a href="https://geoservices.ign.fr" target="_blank">© IGN</a> (BD ORTHO, LiDAR HD) · horaires <a href="https://data.sncf.com" target="_blank">© SNCF</a> · <a href="https://data.toulouse-metropole.fr" target="_blank">© Toulouse Métropole</a> · vélos <a href="https://www.cyclocity.fr" target="_blank">Cyclocity</a> · trafic et oiseaux simulés</footer>
-<script type="module" src="js/main.js"></script>
+</template>
+<template id="v3d">
+<canvas id="overlay"></canvas>
+<div class="tilt top"></div><div class="tilt bottom"></div>
+<header class="glass"><div class="brand"><h1>Toulouse <span>3D</span></h1><p>La ville rose, en temps réel</p></div>
+<nav id="places" aria-label="Lieux"></nav>
+<div class="actions"><button id="stBtn" hidden>Gares SNCF</button></div>
+<aside id="stPanel" hidden><div id="stList"></div><div id="board"></div></aside></header>
+<div id="dock" class="glass"><label for="time">Heure</label><input id="time" type="range" min="0" max="24" step="0.1" value="19.3"><output id="clock" for="time"></output></div>
+<button id="helpBtn" aria-label="À propos" aria-haspopup="dialog">?</button>
+<div id="helpOv" hidden><div id="helpPanel" role="dialog" aria-modal="true" aria-labelledby="helpT"><button id="helpX" aria-label="Fermer">×</button>
+<h2 id="helpT">À propos de Toulouse 3D</h2>
+<p>Toulouse et les communes voisines en 3D (three.js), construites dans le navigateur à partir de données ouvertes. Glisser : se déplacer ; clic droit : tourner et incliner ; molette : zoomer. Le curseur règle l'heure.</p>
+<h3>D'où viennent les données</h3>
+<ul>
+<li><b>OpenStreetMap</b> : bâtiments, routes, voies ferrées, eaux, végétation, arbres (extrait OpenStreetMap France, © contributeurs OSM). Dessiné de façon procédurale.</li>
+<li><b>SNCF (temps réel)</b> : flux GTFS-RT des mises à jour de trajets (transport.data.gouv.fr) et API Open Data SNCF pour les gares et destinations. Les trains « étiquetés » circulent selon les horaires et retards réels, actualisés toutes les 2 minutes.</li>
+<li><b>Toulouse Métropole (données ouvertes)</b> : chantiers en cours (cônes, barrières, panneaux, engins et ouvriers dans la zone de chantier, chargés au démarrage) et calendrier de la collecte sélective (camions-bennes animés dans les rues collectées le jour même, <i>positions simulées</i>). Cliquez sur un chantier ou un camion pour voir les détails.</li>
+<li><b>VélôToulouse (Cyclocity, GBFS)</b> : stations de vélos en libre-service, disponibilités actualisées toutes les 5 minutes. Cliquez sur une station pour voir le nombre de vélos (méca / élec) et de places libres.</li>
+<li><b>Simulé</b> : voitures, feux, oiseaux, métro ligne A, avions et trains aléatoires sont générés pour l'ambiance, ils ne reflètent pas la réalité.</li>
+</ul>
+<p class="info">Exploration technique : ne pas s'y fier pour se déplacer.</p></div></div>
+<div id="corner"><button id="viewBtn"></button><canvas id="mini" width="200" height="164"></canvas></div>
+<div id="status">Chargement…</div>
+<footer>Données © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · rendu procédural · horaires <a href="https://data.sncf.com" target="_blank">© SNCF</a> · <a href="https://data.toulouse-metropole.fr" target="_blank">© Toulouse Métropole</a> · vélos <a href="https://www.cyclocity.fr" target="_blank">Cyclocity</a> · trafic et oiseaux simulés</footer>
+</template>
+<script type="module">
+// one page, two viewers: ?view=3d selects the three.js one. Switching reloads and carries the position over.
+const q = new URLSearchParams(location.search), is3d = q.get('view') === '3d';
+if (is3d) { skin.media = 'all'; document.title = 'Toulouse 3D'; }
+document.body.prepend((is3d ? v3d : v2d).content.cloneNode(true));
+const btn = document.getElementById('viewBtn');
+btn.textContent = is3d ? '2D' : '3D';
+btn.setAttribute('aria-label', is3d ? 'Passer en vue 2D' : 'Passer en vue 3D');
+btn.onclick = () => {
+  const [e = 0, n = 0, z] = location.hash.slice(1).split(',').filter(Boolean).map(Number);
+  // 2D zoom (px per metre) <-> 3D camera distance for the same visible height (45 deg fov)
+  const k = innerHeight / 0.83;
+  const hash = is3d ? `${e},${n},${(k / (z || 600)).toFixed(3)}` : `${e},${n},${Math.round(k / (z || 0.9))},-15,45`;
+  is3d ? q.delete('view') : q.set('view', '3d');
+  location.href = `${location.pathname}${q.size ? '?' + q : ''}#${hash}`;
+};
+await import(is3d ? './js/v3d/main.js' : './js/main.js');
+</script>
 </body></html>
