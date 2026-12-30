@@ -21,7 +21,7 @@ Traffic and birds appear above zoom ~0.45 / 0.7; lights above ~1.1.
 The round **3D** / **2D** button above the minimap switches views, keeping the position. `http://localhost:8080/?view=3d` renders the same OSM chunk data fully in 3D with three.js (loaded from the jsDelivr CDN, no install or build). Drag = pan, right-drag = rotate/tilt, wheel = zoom, arrows and +/-; the slider sets the time of day. Same controls as the 2D map: place buttons, Gares SNCF board, help panel, minimap. URL: `#east,north,distance,azimuth,polar` (`&t=21` after `?view=3d` sets the hour).
 - Three levels of detail by camera distance: instanced blocks, extruded buildings with low-poly trees, then pitched roofs, roof details, street lamps and high-poly models.
 - Procedural PBR textures, instanced assets, planar water reflections when close, bloom, light cones / sun shafts, colour grading.
-- Moving cars, traffic lights, trains, metro, planes and birds reuse the 2D simulations. Live SNCF trains, roadworks, VeloToulouse stations and collection trucks use the same open APIs as the 2D map (click for details). Not ported: IGN photo layer.
+- Moving cars, traffic lights, trains, metro, planes and birds reuse the 2D simulations. Live SNCF trains, roadworks, VeloToulouse stations and collection trucks use the same open APIs as the 2D map (click for details). Main-line tracks, and at night street, window and car lights, stay visible when zoomed far out. Not ported: IGN photo layer.
 
 ## Rebuild the data
 ```bash
@@ -57,7 +57,7 @@ The **Gares SNCF** button lists the stations in the map; clicking one flies the 
 
 ## City layers (open REST APIs, client side only)
 `public/js/city.js` loads three CORS-open feeds straight from the browser (nothing stored, no proxy, no key):
-- **Roadworks**: Toulouse Metropole ORION `chantiers-en-cours` (GeoJSON, fetched once at startup). Each work area gets cones, barriers, a sign with a blinking lamp, plus a digger swinging its turntable and workers moving inside the polygon. Click a work for its street, dates, company, traffic restrictions and description.
+- **Roadworks**: Toulouse Metropole ORION `chantiers-en-cours` (GeoJSON, fetched once at startup). Each work area gets cones, barriers, a sign with a blinking lamp, plus a digger swinging its turntable and workers moving inside the polygon, plus earth piles giving off diffuse procedural smoke (random shape and density). Click a work for its street, dates, company, traffic restrictions and description.
 - **VeloToulouse**: Cyclocity GBFS `station_information.json` (once) and `station_status.json` (every 5 minutes, paused while the tab is hidden). A bike rack with a colour pin per station (green: > 3 bikes, orange: 1-3, red: none, grey: out of service); click for bikes (mechanical / electric), free docks and the report time.
 - **Selective-collection trucks**: the `dechets-collecte-selective` schedule (streets and weekdays, week parity handled) for today in Paris time; up to 6 trucks near the view drive the collected streets at 15 km/h and stop at bins. Positions are simulated (no GPS feed exists). None on Sundays.
 Self-check: `node scripts/check-city.mjs` (`--offline` skips the network part).

@@ -14,7 +14,8 @@ import { Rails, schedConsist } from '../rail.js';
 import { Metro } from '../metro.js';
 import { Planes } from '../planes.js';
 import { city, sched, fly, initUI, drawOverlay } from './ui.js';
-import { MAT, buildChunk, disposeChunk } from './world.js';
+import { smoke } from '../city.js';
+import { MAT, DOTS, LAMPS, drawLampMap, buildChunk, disposeChunk } from './world.js';
 import { waterNormals } from './textures.js';
 import * as M from './models.js';
 
@@ -84,10 +85,14 @@ function setTime(h) {
   scene.environment?.dispose(); scene.environment = pmrem.fromScene(envScene).texture; scene.environmentIntensity = THREE.MathUtils.lerp(.15, .08, night);
   for (const m of [MAT.brick, MAT.stucco]) m.emissiveIntensity = night * 1.8;
   MAT.glass.emissiveIntensity = night * .7;
-  MAT.pool.opacity = night; MAT.cone.uniforms.night.value = beamMat.uniforms.night.value = night;
+  LAMPS.color.value.set(0xffb060).multiplyScalar(night * 1.2); // lamp light on the ground, times its texture colour
+  MAT.cone.uniforms.night.value = beamMat.uniforms.night.value = night;
   MAT.lamp.color.set(0xffc070).multiplyScalar(.25 + night * 5);
   winMat.color.set(0xffd9a0).multiplyScalar(night * 2);
   headMat.color.set(0xfff2d0).multiplyScalar(.6 + night * 5); tailMat.color.set(0xff2a18).multiplyScalar(.5 + night * 3);
+  DOTS.lamp.color.set(0xff9a40).multiplyScalar(night * 1.8); DOTS.win.color.set(0xffd090).multiplyScalar(night * .9);
+  DOTS.head.color.set(0xfff2d0).multiplyScalar(night * 3); DOTS.tail.color.set(0xff2a18).multiplyScalar(night * 3);
+  for (const m of Object.values(DOTS)) m.visible = night > .2;
   exposure = THREE.MathUtils.lerp(.55, 1, night);
   bloom.strength = .25 + night * .55;
   grade.uniforms.lift.value.set(.0, .008, .03).multiplyScalar(night + golden * .5);
@@ -115,7 +120,7 @@ reflector.material.uniforms.normals.value = ripple;
 reflector.material.polygonOffset = true; reflector.material.polygonOffsetFactor = -3; reflector.material.polygonOffsetUnits = -12;
 reflector.visible = false; reflector.frustumCulled = false;
 scene.add(reflector);
-let waterDirty = true;
+let waterDirty = true, lampsDirty = true; const lampsAt = new THREE.Vector2(1e9, 1e9);
 function refreshWater() { // merge the water of the nearby chunks into the mirror geometry (mirror plane = its local XY)
   waterDirty = false;
   const pos = [];
@@ -131,7 +136,7 @@ function refreshWater() { // merge the water of the nearby chunks into the mirro
 reflector.rotation.x = -Math.PI / 2; reflector.position.y = .125;
 
 // ---------------------------------------------------------------- moving things (same simulations as the 2D map)
-const traffic = new Traffic(), planes = new Planes(); let rails = null, metro = null;
+const traffic = new Traffic(), planes = new Planes(); let rails = null, metro = null, farRail = null;
 const winMat = new THREE.MeshBasicMaterial(), headMat = new THREE.MeshBasicMaterial(), tailMat = new THREE.MeshBasicMaterial(), beamMat = M.coneMaterial(0xfff0d0, .12);
 const hdr = (c, k) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) });
 const signalMat = { g: hdr(0x30ff60, 4), y: hdr(0xffb020, 4), r: hdr(0xff2010, 4) }, strobeMat = hdr(0xffffff, 8);
@@ -141,29 +146,37 @@ function pool(key, make, mat, cap, shadow = true) {
   if (!m) { m = new THREE.InstancedMesh(make(), mat, cap); m.frustumCulled = false; m.castShadow = shadow; m.count = 0; m.setColorAt(0, tint.set('#ffffff')); scene.add(m); pools.set(key, m); }
   return m;
 }
-function put(m, x, y, z, ry, c, rz = 0) {
+function put(m, x, y, z, ry, c, rz = 0, k = 1) {
   if (m.count >= m.instanceMatrix.count) return;
-  dummy.position.set(x, y, z); dummy.rotation.set(0, ry, rz, 'YZX'); dummy.scale.setScalar(1); dummy.updateMatrix();
+  dummy.position.set(x, y, z); dummy.rotation.set(0, ry, rz, 'YZX'); dummy.scale.setScalar(k); dummy.updateMatrix();
   m.setMatrixAt(m.count, dummy.matrix); if (c) m.setColorAt(m.count, tint.set(c)); m.count++;
 }
 const flocks = Array.from({ length: 6 }, (_, i) => ({ e: 0, n: 0, r: 20 + i * 7, p: i }));
+const carDots = ['head', 'tail'].map(k => { // one dot per car end, rewritten each frame
+  const p = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(450 * 3), 3).setUsage(THREE.DynamicDrawUsage)), DOTS[k]);
+  p.frustumCulled = false; scene.add(p); return p;
+});
 function moving(dt, t, dist) {
   for (const m of pools.values()) m.count = 0;
   const tx = controls.target.x, tn = -controls.target.z, span = Math.min(2200, 350 + dist);
   const inView = (e, n, m = 1) => Math.hypot(e - tx, n - tn) < span * (typeof m === 'number' ? m : 1);
   const hi = dist < 600 ? 1 : 0;
-  if (dist < 2600) {
+  { // cars keep driving at every zoom (their lights stay visible); meshes only up close
     const loaded = new Set();
-    for (const [k, c] of chunks) if (c.group && c.group.userData.lod && Math.hypot(c.x - tx, c.z + tn) < span) loaded.add(k);
+    for (const [k, c] of chunks) if (c.group && Math.hypot(c.x - tx, c.z + tn) < span) loaded.add(k);
     traffic.update(dt, loaded, inView, Math.min(450, span * .4 | 0));
+    let n2 = 0;
     for (const car of traffic.cars) {
       const [e, n, hd] = traffic.pos(car.e, car.s), off = (car.e.two ? 1.8 : 0) + car.lane, x = e + Math.sin(hd) * off, z = -(n - Math.cos(hd) * off), y = car.e.br ? .6 : .15;
+      if (n2 < 450) { const fx = Math.cos(hd) * 2.2, fz = -Math.sin(hd) * 2.2; carDots[0].geometry.attributes.position.setXYZ(n2, x + fx, y + .75, z + fz); carDots[1].geometry.attributes.position.setXYZ(n2, x - fx, y + .75, z - fz); n2++; }
+      if (dist >= 2600) continue;
       put(pool(car.type + hi, () => M.vehicle(car.type, hi), MAT.metal, 500), x, y, z, hd, car.color);
       put(pool('head' + car.type, () => M.lamps(car.type, true), headMat, 500, false), x, y, z, hd);
       put(pool('tail' + car.type, () => M.lamps(car.type, false), tailMat, 500, false), x, y, z, hd);
       if (hi && night > .2) put(pool('beam' + car.type, () => M.beamCone(car.type), beamMat, 500, false), x, y, z, hd);
     }
-    for (const nd of traffic.signals) if (inView(nd.e, nd.n)) for (const [e] of nd.sig) {
+    for (const p of carDots) { p.geometry.setDrawRange(0, n2); p.geometry.attributes.position.needsUpdate = true; }
+    if (dist < 2600) for (const nd of traffic.signals) if (inView(nd.e, nd.n)) for (const [e] of nd.sig) {
       const p = e.p, k = p.length, dx = p[k - 2] - p[k - 4], dy = p[k - 1] - p[k - 3], l = Math.hypot(dx, dy) || 1;
       const x = p[k - 2] + dy / l * 5 - dx / l * 3, z = -(p[k - 1] - dx / l * 5 - dy / l * 3), st = traffic.light(nd, e);
       put(pool('pole', M.signalPole, MAT.metal, 600), x, 0, z, 0);
@@ -210,8 +223,10 @@ function moving(dt, t, dist) {
 
 // roadworks, VeloToulouse racks, collection trucks: same data and simulation as the 2D map (../city.js)
 const rackMat = MAT.metal;
+const smokeMat = M.smokeMaterial(), SMOKE_CAP = 4000;
 function moveCity(dt, t, dist, span, inView, hi) {
   city.update(dt, inView);
+  smokeMat.uniforms.time.value = t; smokeMat.uniforms.color.value.set(0xd8d4cc).multiplyScalar(1 - night * .93);
   if (dist > 2600) return;
   const add = (type, e, n, ry, y = 0) => put(pool('city' + type, M.CITY[type], rackMat, type === 'cone' ? 2000 : 600), e, y, -n, ry);
   const ang = h => h / 32 * Math.PI * 2;
@@ -219,6 +234,10 @@ function moveCity(dt, t, dist, span, inView, hi) {
     if (!inView(w.cx, w.cy, 1.2)) continue;
     for (const i of w.items) { add(i.type, i.e, i.n, ang(i.h)); if (i.type === 'sign' && ((t * 1.6 + i.lamp * 5) % 1) < .5) put(pool('blink', () => new THREE.SphereGeometry(.18, 8, 6), signalMat.y, 300, false), i.e, 2.3, -i.n, 0); }
     for (const a of w.actors) { const exc = a.type === 'excavator'; add(a.type, a.e, a.n, exc ? Math.PI * 2 * (.25 + .35 * Math.sin(t * .5 + a.ph)) : t * .8 + a.ph * 3, exc ? 0 : Math.abs(Math.sin(t * 3 + a.ph)) * .12); }
+    for (const [e, n, z, r, a, v] of smoke(w, t)) {
+      const m = pool('smoke', () => M.smokeGeometry(SMOKE_CAP), smokeMat, SMOKE_CAP, false), attr = m.geometry.attributes.aPuff;
+      if (m.count < SMOKE_CAP) { attr.setXY(m.count, v, a); attr.needsUpdate = true; put(m, e, z, -n, 0, null, 0, r); }
+    }
   }
   for (const k of city.trucks) add('trashtruck', k.e, k.n, city.segAt(k, k.s)[2], .15);
   for (const s of city.stations.values()) if (inView(s.e, s.n, 1.2)) add('bikerack', s.e, s.n, ang(s.h));
@@ -230,7 +249,7 @@ function stream(dist) {
   const R = THREE.MathUtils.clamp(dist * 3, 1500, 7500), tx = controls.target.x, tz = controls.target.z, todo = [];
   for (const [k, c] of chunks) {
     const dh = Math.hypot(c.x - tx, c.z - tz), d3 = camera.position.distanceTo(tint3.set(c.x, 0, c.z));
-    if (dh > R + CH) { if (c.group) { disposeChunk(c.group); c.group = null; waterDirty = true; } continue; }
+    if (dh > R + CH) { if (c.group) { disposeChunk(c.group); c.group = null; waterDirty = lampsDirty = true; } continue; }
     if (dh > R) continue;
     const cur = c.group?.userData.lod, h = f => cur === undefined ? f : f * 1.12; // hysteresis
     const lod = d3 < (cur === 2 ? h(800) : 800) ? 2 : d3 < (cur >= 1 ? h(2300) : 2300) ? 1 : 0;
@@ -241,7 +260,7 @@ function stream(dist) {
   for (const [, k, c, lod] of todo) {
     if (!c.data) { if (!c.req && loading < 8) { loading++; c.req = json(`c/${k}.json`).then(d => { c.data = d; traffic.addChunk(c); city.addRoads(d.r); }).catch(e => { console.error(e); c.req = null; }).finally(() => loading--); } continue; }
     if (performance.now() - t0 > 14) continue;
-    const old = c.group; c.group = buildChunk(c, lod); scene.add(c.group); c.group.updateMatrixWorld(true); if (old) disposeChunk(old); waterDirty = true; pending--;
+    const old = c.group; c.group = buildChunk(c, lod); scene.add(c.group); c.group.updateMatrixWorld(true); if (old) disposeChunk(old); waterDirty = lampsDirty = true; pending--;
   }
   return pending;
 }
@@ -267,7 +286,12 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 async function start() {
   manifest = await json('manifest.json');
   for (const k of manifest.chunks) { const [cx, cy] = k.split('_').map(Number); chunks.set(k, { key: k, cx, cy, x: (cx + .5) * CH, z: -(cy + .5) * CH, data: null, group: null, req: null }); }
-  json('rail.json').then(d => rails = new Rails(d)).catch(console.error);
+  json('rail.json').then(d => {
+    rails = new Rails(d);
+    const v = []; for (const p of d.ways) for (let i = 0; i + 3 < p.length; i += 2) v.push(p[i], .8, -p[i + 1], p[i + 2], .8, -p[i + 3]);
+    farRail = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(v, 3)), new THREE.LineBasicMaterial({ color: 0x2e2826 }));
+    scene.add(farRail);
+  }).catch(console.error);
   json('metro.json').then(d => metro = new Metro(d)).catch(console.error);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8f907a, roughness: 1 }));
   ground.position.y = -1.5; scene.add(ground);
@@ -288,6 +312,10 @@ async function start() {
     camera.near = Math.max(1, dist / 120); camera.updateProjectionMatrix();
     scene.fog.near = dist * 2 + 900; scene.fog.far = dist * 4 + 9000;
     const pending = stream(dist);
+    for (const m of Object.values(DOTS)) m.opacity = THREE.MathUtils.clamp(2500 / dist, .25, 1); // dots crowd together far away: dim them so streets stay readable
+    if (farRail) farRail.visible = dist > 900; // 1 px at any zoom, also where chunks are far or unloaded; near, the chunk ribbons take over
+    const { x, z } = controls.target; // lamp light map: redrawn when chunks change or the view moves away
+    if ((lampsDirty && (!pending || frames % 15 === 0)) || Math.hypot(x - lampsAt.x, z - lampsAt.y) > 200) { lampsDirty = false; lampsAt.set(x, z); drawLampMap([...chunks.values()].map(c => c.group).filter(Boolean), x, z); }
     // shadows follow the view
     const half = THREE.MathUtils.clamp(dist * .9, 120, 1400), sc = sun.shadow.camera;
     sc.left = sc.bottom = -half; sc.right = sc.top = half; sc.near = 100; sc.far = 5000; sc.updateProjectionMatrix();

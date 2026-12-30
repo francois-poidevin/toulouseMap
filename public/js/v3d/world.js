@@ -19,13 +19,46 @@ export const MAT = {
   water: new THREE.MeshStandardMaterial({ color: 0x3d6472, roughness: .15, metalness: .6 }),
   lamp: new THREE.MeshBasicMaterial({ color: 0xffc070 }),
   cone: M.coneMaterial(0xffb868, .16),
-  pool: new THREE.MeshBasicMaterial({ map: M.glow(), color: 0x9a5c28, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -32 }),
 };
+// street-lamp light on the ground: a top-down map around the view where overlapping lamps keep the brightest value (no stacking),
+// read once by the ground materials and multiplied by their own texture
+const LAMP_M = 2048; // map side in metres = pixels
+const lampCanvas = document.createElement('canvas'); lampCanvas.width = lampCanvas.height = LAMP_M;
+const lampTex = new THREE.CanvasTexture(lampCanvas); lampTex.flipY = false;
+export const LAMPS = { map: { value: lampTex }, origin: { value: new THREE.Vector2() }, color: { value: new THREE.Color(0) } };
+let lampImg = null;
+export function drawLampMap(groups, x, z) {
+  const c = lampCanvas.getContext('2d'), o = LAMPS.origin.value.set(Math.round(x) - LAMP_M / 2, Math.round(z) - LAMP_M / 2);
+  if (!lampImg) { // one lamp: radius 10 m
+    lampImg = document.createElement('canvas'); lampImg.width = lampImg.height = 20;
+    const l = lampImg.getContext('2d'), g = l.createRadialGradient(10, 10, 0, 10, 10, 10);
+    g.addColorStop(0, '#fff'); g.addColorStop(.35, '#777'); g.addColorStop(1, '#000'); l.fillStyle = g; l.fillRect(0, 0, 20, 20);
+  }
+  c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000'; c.fillRect(0, 0, LAMP_M, LAMP_M);
+  c.globalCompositeOperation = 'lighten';
+  for (const g of groups) for (const [e, , s, r] of g.userData.lamps) c.drawImage(lampImg, e + Math.cos(r) * .65 - o.x - 10, s - Math.sin(r) * .65 - o.y - 10); // the head sits on a .65 m arm
+  lampTex.needsUpdate = true;
+}
+function lampLit(shader) {
+  Object.assign(shader.uniforms, { lampMap: LAMPS.map, lampOrigin: LAMPS.origin, lampColor: LAMPS.color });
+  shader.vertexShader = 'varying vec2 vLamp; uniform vec2 lampOrigin;\n' + shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+    vLamp = ((modelMatrix * vec4(transformed, 1.)).xz - lampOrigin) / ${LAMP_M}.;`);
+  shader.fragmentShader = 'varying vec2 vLamp; uniform sampler2D lampMap; uniform vec3 lampColor;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    if (all(lessThan(abs(vLamp - .5), vec2(.5)))) totalEmissiveRadiance += diffuseColor.rgb * lampColor * texture2D(lampMap, vLamp).r;`);
+}
+// lights as fixed-size dots (pixels), so they never shrink to nothing when zoomed out; near, the real meshes cover them
+const dot = size => new THREE.PointsMaterial({ size, sizeAttenuation: false, color: 0x000000, transparent: true, depthWrite: false });
+export const DOTS = { lamp: dot(2), win: dot(1.5), head: dot(2), tail: dot(2) };
+export function dots(list, mat) { // list: [x, y, z]
+  if (!list.length) return null;
+  const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap(p => p.slice(0, 3)), 3));
+  return new THREE.Points(g, mat);
+}
 // ground layers: flat, separated by polygonOffset so they never z-fight at any distance
-const layer = (t, k) => std({ ...t, polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -4 * k });
+const layer = (t, k) => Object.assign(std({ ...t, polygonOffset: true, polygonOffsetFactor: -k, polygonOffsetUnits: -4 * k }), { onBeforeCompile: lampLit });
 const GMAT = { base: layer(T.paving, 0), land: layer(T.paving, 1), grass: layer(T.grass, 2), walk: layer(T.paving, 4), road: layer(T.asphalt, 5), mark: layer({ roughness: .7 }, 6) };
 
-const GEO = { tree: [M.tree(false), M.tree(true)], lampPost: M.lampPost(), lampHead: M.lampHead(), lampCone: M.lampCone(), lampPool: new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2).translate(.65, .2, 0), chimney: M.chimney(), roofUnit: M.roofUnit(),
+const GEO = { tree: [M.tree(false), M.tree(true)], lampPost: M.lampPost(), lampHead: M.lampHead(), lampCone: M.lampCone(), chimney: M.chimney(), roofUnit: M.roofUnit(),
   block: (() => { const g = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0).toNonIndexed(), p = g.attributes.position, n = g.attributes.normal, a = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) color.set(n.getY(i) > .5 ? '#b4644c' : '#e2c3a8').toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; })() };
 const shared = new Set(Object.values(GEO).flat());
@@ -144,6 +177,16 @@ export function buildChunk(ch, lod) {
   }
   const lampsAt = [];
   for (const [cls, ow, br, p] of d.r) {
+    if (cls >= 2 && cls <= 7) { let next = 9, k = 0; // spacing carried across the polyline's short segments
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], l = Math.hypot(dx, dy); if (l < .01) continue;
+        for (; next < l; next += 28, k++) {
+          const side = k & 1 ? 1 : -1, off = (ROADW[cls] / 2 + 1) * side, e = p[i] + dx * next / l - dy / l * off, n = p[i + 1] + dy * next / l + dx / l * off;
+          if (e >= x0 && e < x0 + CH && n >= y0 && n < y0 + CH) lampsAt.push([e, 0, -n, Math.atan2(dy, dx) - side * Math.PI / 2]); // arm over the road
+        }
+        next -= l;
+      }
+    }
     if (lod === 0 && cls > 4) continue;
     const w = ROADW[cls], y = br ? .6 : .14 + (8 - cls) * .001;
     if (lod && cls < 7) ribbon(G.walk, p, w + 3, br ? .55 : .1, C(br ? '#9a9690' : '#d8d2c6'));
@@ -156,16 +199,6 @@ export function buildChunk(ch, lod) {
       const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) || 1, nx = -(p[i + 3] - p[i + 1]) / l * s * (w / 2 + 1.4), ny = (p[i + 2] - p[i]) / l * s * (w / 2 + 1.4);
       for (const [a, b] of [[i, i + 2], [i + 2, i]]) G.walk.quad([p[a] + nx, 0, -p[a + 1] - ny, 0, 0], [p[b] + nx, 0, -p[b + 1] - ny, l / 8, 0], [p[b] + nx, 1.6, -p[b + 1] - ny, l / 8, .2], [p[a] + nx, 1.6, -p[a + 1] - ny, 0, .2], C('#b9b2a4'));
     }
-    if (lod > 1 && cls >= 2 && cls <= 7) { let next = 9, k = 0; // spacing carried across the polyline's short segments
-      for (let i = 0; i + 3 < p.length; i += 2) {
-        const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], l = Math.hypot(dx, dy); if (l < .01) continue;
-        for (; next < l; next += 28, k++) {
-          const side = k & 1 ? 1 : -1, off = (w / 2 + 1) * side, e = p[i] + dx * next / l - dy / l * off, n = p[i + 1] + dy * next / l + dx / l * off;
-          if (e >= x0 && e < x0 + CH && n >= y0 && n < y0 + CH) lampsAt.push([e, 0, -n, Math.atan2(dy, dx) - side * Math.PI / 2]); // arm over the road
-        }
-        next -= l;
-      }
-    }
   }
   for (const k in G) { const m = G[k].mesh(GMAT[k]); if (m) { m.receiveShadow = true; add(m); } }
 
@@ -173,6 +206,9 @@ export function buildChunk(ch, lod) {
     const blocks = d.b.map(([h, , v, p]) => { const f = footprint(p), u = (f.u0 + f.u1) / 2, w = (f.v0 + f.v1) / 2, fill = Math.min(1, Math.sqrt(f.area / ((f.u1 - f.u0) * (f.v1 - f.v0) || 1)));
       return [u * f.ca - w * f.sa, 0, -(u * f.sa + w * f.ca), f.ang, [(f.u1 - f.u0) * fill, h, (f.v1 - f.v0) * fill], color.setHSL(0, 0, .82 + (v & 7) * .025).getHex()]; });
     add(instanced(GEO.block, MAT.plain, blocks, false));
+    const lit = []; // blocks have no window texture: a few lit windows along the roof edges
+    for (const [h, , , p] of d.b) if (rnd() < .5) { const i = (rnd() * p.length / 2 | 0) * 2; lit.push([p[i], h + .5, -p[i + 1]]); }
+    add(dots(lit, DOTS.win));
   } else {
     const B = { brick: new Buf(), stucco: new Buf(), glass: new Buf(), blank: new Buf(), tile: new Buf(), gravel: new Buf() };
     const detail = lod > 1 ? { chimney: [], roofUnit: [] } : null;
@@ -182,10 +218,12 @@ export function buildChunk(ch, lod) {
     const t = ch.trees, trees = [];
     for (let i = 0; i < t.length; i += 4) trees.push([t[i], 0, -t[i + 1], i, t[i + 2], LEAF[t[i + 3]]]);
     add(instanced(GEO.tree[lod - 1], MAT.leaf, trees, lod > 1));
-    add(instanced(GEO.lampPost, MAT.metal, lampsAt), instanced(GEO.lampHead, MAT.lamp, lampsAt, false));
-    add(instanced(GEO.lampPool, MAT.pool, lampsAt, false));
-    const cones = instanced(GEO.lampCone, MAT.cone, lampsAt, false); if (cones) { cones.renderOrder = 3; add(cones); }
+    if (lod > 1) {
+      add(instanced(GEO.lampPost, MAT.metal, lampsAt), instanced(GEO.lampHead, MAT.lamp, lampsAt, false));
+      const cones = instanced(GEO.lampCone, MAT.cone, lampsAt, false); if (cones) { cones.renderOrder = 3; add(cones); }
+    }
   }
+  add(dots(lampsAt.map(([x, , z, r]) => [x + Math.cos(r) * .65, 4.92, z - Math.sin(r) * .65]), DOTS.lamp));
   // elevated metro: deck + pillars
   const deck = [], pil = [];
   for (const [k, h, p] of d.l) {
@@ -200,7 +238,7 @@ export function buildChunk(ch, lod) {
   add(...[deck, pil].map(l => { if (!l.length) return null; const g = M.box(1, 1, 1, 0, 0, 0, '#ffffff'); return instanced(g, MAT.plain, l); }));
   const wm = water.mesh(MAT.water); if (wm) { wm.userData.water = true; add(wm); }
   group.matrixAutoUpdate = false;
-  group.userData.lod = lod;
+  group.userData.lod = lod; group.userData.lamps = lampsAt;
   return group;
 }
 export function disposeChunk(group) {

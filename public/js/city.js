@@ -57,7 +57,39 @@ export function buildSite(f) { // GeoJSON roadworks feature -> { props, items (s
   const spot = () => poly ? inside() : [lines[0][mid] + (rnd() - .5) * 3, lines[0][mid + 1] + (rnd() - .5) * 3];
   for (let i = 0; i < nEx; i++) { const [e, n] = spot(); actors.push({ type: 'excavator', color: '#f2c418', e, n, ph: rnd() * 6.3 }); }
   for (let i = 0; i < nWk; i++) { const [e, n] = spot(); actors.push({ type: 'worker', color: '', e, n, ph: rnd() * 6.3 }); }
+  for (let i = 0; i < (poly ? (area > 1500 ? 3 : area > 150 ? 2 : 1) : 1); i++) { const [e, n] = spot(); items.push({ type: 'earth', e, n, h: rnd() * NH | 0, ph: rnd() }); }
   return { kind: 'work', props: p, items, actors, cx, cy, r: r + 15 };
+}
+
+// diffuse smoke rising from the earth piles: every puff gets a new random path, size, shape and density on each life cycle.
+// Stateless in t -> [e, n, z, radius m, alpha, shape seed 0..1]; puffs stay within ~2.5 m of their pile (inside the work area)
+const PUFFS = 18;
+export function smoke(w, t) {
+  const out = [];
+  for (const p of w.items) {
+    if (p.type !== 'earth') continue;
+    for (let i = 0; i < PUFFS; i++) {
+      const c = t / 6 + i / PUFFS + p.ph, u = c % 1, rnd = mulberry32(Math.floor(c) * 977 + i * 131 + (p.ph * 1e6 | 0));
+      const a = rnd() * 6.3, d = rnd() * .8 + u * (.3 + rnd() * 1.2), sway = Math.sin(t * .6 + a * 3) * u * .4, r = (.7 + u * 1.9) * (.6 + rnd() * .8);
+      out.push([p.e + Math.cos(a) * d + sway, p.n + Math.sin(a) * d, .8 + r * .4 + u * (3.5 + rnd() * 2.5), r, Math.sin(u * Math.PI) * (.35 + rnd() * .65), rnd()]);
+    }
+  }
+  return out;
+}
+let puffs = null;
+function puffSprites() { // irregular noise clouds, built on first use (this module is also imported in Node)
+  if (puffs) return puffs;
+  const rnd = mulberry32(11), N = 64;
+  return puffs = Array.from({ length: 8 }, () => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = N; const ctx = cv.getContext('2d'), im = ctx.createImageData(N, N);
+    const grid = Array.from({ length: 33 * 33 }, rnd);
+    const noise = (x, y) => { const i = x | 0, j = y | 0, fx = x - i, fy = y - j, g = (a, b) => grid[(b % 33) * 33 + a % 33]; return (g(i, j) * (1 - fx) + g(i + 1, j) * fx) * (1 - fy) + (g(i, j + 1) * (1 - fx) + g(i + 1, j + 1) * fx) * fy; };
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const f = noise(x / 12, y / 12) * .65 + noise(x / 5, y / 5) * .35, d = Math.hypot(x - N / 2, y - N / 2) / (N / 2), q = Math.max(0, Math.min(1, (1 - d - (1 - f) * .6) * 2.5));
+      im.data.set([200 + f * 40, 196 + f * 40, 188 + f * 40, q * q * (3 - 2 * q) * 255], (y * N + x) * 4);
+    }
+    ctx.putImageData(im, 0, 0); return cv;
+  });
 }
 
 export class City {
@@ -183,6 +215,11 @@ export class City {
       const [sx, sy] = toS(e, n, z); if (sx < -SW * k || sx > W + SW * k || sy < -SW * k || sy > H + SW * k) continue;
       ctx.drawImage(sprite(type, color, h), Math.round(sx - SW / 2 * k), Math.round(sy - (SW / 2 + 8) * k), SW * k, SW * k);
     }
+    for (const w of this.works) {
+      if (!this.onScreen(toS, W, H, w.cx, w.cy, w.r)) continue;
+      for (const [e, n, z, r, a, v] of smoke(w, t)) { const [sx, sy] = toS(e, n, z), d = r * 2.6 * scale; ctx.globalAlpha = a * .7; ctx.drawImage(puffSprites()[v * 8 | 0], sx - d / 2, sy - d / 2, d, d); }
+    }
+    ctx.globalAlpha = 1;
     ctx.fillStyle = '#ffb000'; for (const [e, n, z] of lamps) { const [sx, sy] = toS(e, n, z), r = Math.max(1.5, scale * 1.4); ctx.beginPath(); ctx.arc(sx, sy, r, 0, 6.3); ctx.fill(); }
   }
 

@@ -4,7 +4,7 @@ import { C, S, K, depth, shade } from './proj.js';
 export const SS = 4, SW = 96, NH = 32;
 const CAR_COLORS = ['#e8e8e8', '#e8e8e8', '#e8e8e8', '#2a2c30', '#2a2c30', '#8f949b', '#b9bdc3', '#b9bdc3', '#b23a34', '#3c5f94', '#cbb98e', '#3d6b4a', '#d49a2a'];
 const TYPES = { car: { L: 4.3, W: 1.8 }, van: { L: 5.2, W: 2.0 }, bus: { L: 11, W: 2.5 }, truck: { L: 8, W: 2.5 }, metro: { L: 13, W: 2.2 }, loco: { L: 17, W: 2.9 }, coach: { L: 18, W: 2.9 }, tgvhead: { L: 18, W: 2.9 }, tgv: { L: 18, W: 2.9 }, wagon: { L: 14, W: 2.6 }, flat: { L: 14, W: 2.6 },
-  cone: { L: .7, W: .7 }, barrier: { L: 2.2, W: .6 }, sign: { L: 1, W: 1 }, excavator: { L: 7, W: 2.8 }, worker: { L: .6, W: .6 }, bikerack: { L: 3.2, W: 1.6 }, trashtruck: { L: 9, W: 2.5 } }; // + city furniture (roadworks, bike stations, collection truck)
+  earth: { L: 3.6, W: 3 }, cone: { L: .7, W: .7 }, barrier: { L: 2.2, W: .6 }, sign: { L: 1, W: 1 }, excavator: { L: 7, W: 2.8 }, worker: { L: .6, W: .6 }, bikerack: { L: 3.2, W: 1.6 }, trashtruck: { L: 9, W: 2.5 } }; // + city furniture (roadworks, bike stations, collection truck)
 const sprites = new Map();
 
 export function box(ctx, ang, ox, oy, L, W, z0, z1, side, top, ax, ay) {
@@ -39,6 +39,7 @@ function make(type, color, h) {
   else if (type === 'flat') { box(ctx, ang, 0, 0, L, W, .8, 1.1, '#44464b', '#44464b', ax, ay); box(ctx, ang, 0, 0, L - 1.2, W * .96, 1.1, 3.7, color, color, ax, ay); }
   else if (type === 'metro') { box(ctx, ang, 0, 0, L, W, .5, 3.5, '#e6e8ec', '#eef0f3', ax, ay); box(ctx, ang, 0, 0, L + .04, W + .06, .5, 1.2, color, color, ax, ay); box(ctx, ang, 0, 0, L - .6, W + .08, 1.7, 2.7, '#2e3b4d', '#e6e8ec', ax, ay); }
   else if (type === 'bus') { box(ctx, ang, 0, 0, L, W, .4, 3.1, color, color, ax, ay); box(ctx, ang, 0, 0, L - .5, W + .06, 1.5, 2.5, '#2e3b4d', color, ax, ay); }
+  else if (type === 'earth') { for (const [u, v, l, w, z0, z1, col] of [[0, 0, 3.4, 2.8, 0, .4, '#7a5a3c'], [-.2, .1, 2.5, 2, .4, .8, '#8a6744'], [.1, -.1, 1.5, 1.2, .8, 1.15, '#77553a'], [0, 0, .7, .6, 1.15, 1.4, '#8f6c48'], [1.7, .9, .6, .5, 0, .3, '#8a6744']]) box(ctx, ang + z0, u, v, l, w, z0, z1, col, col, ax, ay); }
   else if (type === 'cone') { box(ctx, ang, 0, 0, .7, .7, 0, .08, '#2d2f33', '#2d2f33', ax, ay); box(ctx, ang, 0, 0, .46, .46, .08, .7, '#f0661e', '#f0661e', ax, ay); box(ctx, ang, 0, 0, .5, .5, .34, .46, '#f4f4f0', '#f4f4f0', ax, ay); }
   else if (type === 'barrier') { for (const u of [-.9, .9]) box(ctx, ang, u, 0, .12, .3, 0, .9, '#8d9096', '#8d9096', ax, ay); for (const [i, z] of [[0, .45], [1, .7]]) for (let k = 0; k < 4; k++) box(ctx, ang, -.8 + k * .53, 0, .54, .1, z - .1, z + .1, (k + i) % 2 ? '#f4f4f0' : '#d8352a', (k + i) % 2 ? '#f4f4f0' : '#d8352a', ax, ay); }
   else if (type === 'sign') { box(ctx, ang, 0, 0, .1, .1, 0, 1.9, '#8d9096', '#8d9096', ax, ay); box(ctx, ang, 0, 0, .08, .95, 1.1, 2.1, '#d8352a', '#d8352a', ax, ay); box(ctx, ang, .02, 0, .08, .55, 1.3, 1.9, '#f4f4f0', '#f4f4f0', ax, ay); box(ctx, ang, .04, 0, .08, .12, 1.45, 1.75, '#2d2f33', '#2d2f33', ax, ay); }

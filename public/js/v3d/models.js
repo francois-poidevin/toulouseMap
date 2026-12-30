@@ -85,6 +85,7 @@ export const roofUnit = () => merge([box(2, .9, 1.4, 0, 0, 0, '#b9bec4'), cyl(.4
 
 // city layers (roadworks, bike stations, collection trucks), same shapes as the 2D sprites
 export const CITY = {
+  earth: () => merge([cyl(1.8, .25, 1.4, 9, 0, 0, 0, '#7a5a3c'), cyl(1.1, .15, .9, 7, .9, 0, .5, '#8a6744'), cyl(.7, .1, .55, 6, -1.1, 0, -.6, '#77553a')]),
   cone: () => merge([box(.7, .08, .7, 0, 0, 0, '#2d2f33'), cyl(.26, .06, .66, 10, 0, .08, 0, '#f0661e'), cyl(.19, .15, .12, 10, 0, .34, 0, '#f4f4f0')]),
   barrier: () => merge([-.9, .9].map(x => box(.12, .9, .3, x, 0, 0, '#8d9096')).concat([0, 1, 2, 3, 4, 5, 6, 7].map(k => box(.54, .2, .1, -.8 + (k % 4) * .53, k < 4 ? .35 : .6, 0, (k + (k / 4 | 0)) % 2 ? '#f4f4f0' : '#d8352a')))),
   sign: () => merge([box(.1, 1.9, .1, 0, 0, 0, '#8d9096'), box(.08, 1, .95, 0, 1.1, 0, '#d8352a'), box(.1, .6, .55, 0, 1.3, 0, '#f4f4f0'), box(.12, .3, .12, 0, 1.45, 0, '#2d2f33')]),
@@ -113,9 +114,23 @@ export const lampCone = () => new THREE.ConeGeometry(2.6, 5, 16, 1, true).transl
 const beams = (x, y, z, r, len) => mergeGeometries([-z, z].map(s => new THREE.ConeGeometry(r, len, 12, 1, true).translate(0, -len / 2, 0).rotateZ(Math.PI / 2 - .05).translate(x, y, s))); // one cone per headlight, apex on the lamp
 export const beamCone = type => beams(VEH[type][0] / 2 + .05, .75, VEH[type][1] * .32, 1.2, 11);
 export const trainBeam = type => beams(railSize(type)[0] / 2 + .1, 1.4, railSize(type)[1] * .27, 2, 24);
-// radial falloff for the light pool under a street lamp
-export function glow() {
-  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, '#fff'); g.addColorStop(.4, '#777'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+
+// camera-facing noise clouds (instance matrix: position + uniform scale; aPuff: shape seed, density)
+export function smokeGeometry(cap) {
+  const g = new THREE.PlaneGeometry(2.6, 2.6);
+  g.setAttribute('aPuff', new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2).setUsage(THREE.DynamicDrawUsage)); return g;
 }
+export const smokeMaterial = () => new THREE.ShaderMaterial({
+  uniforms: { color: { value: new THREE.Color(0xd8d4cc) }, time: { value: 0 } },
+  transparent: true, depthWrite: false,
+  vertexShader: `attribute vec2 aPuff; varying vec2 vUv, vP;
+    void main(){ vUv = uv; vP = aPuff; vec4 mv = modelViewMatrix * instanceMatrix * vec4(0.,0.,0.,1.);
+      mv.xy += position.xy * length(instanceMatrix[0].xyz); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `uniform vec3 color; uniform float time; varying vec2 vUv, vP;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + 1.), f.x), f.y); }
+    void main(){ vec2 p = vUv * 3. + vP.x * 37. + vec2(0., -time * .25);
+      float f = n(p) * .6 + n(p * 2.3) * .28 + n(p * 5.1) * .12, d = length(vUv - .5) * 2.;
+      float a = smoothstep(0., .4, 1. - d - (1. - f) * .6) * vP.y * .7;
+      gl_FragColor = vec4(color * (.75 + f * .3 + vUv.y * .15), a); }`,
+});
