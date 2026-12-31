@@ -19,12 +19,13 @@
 <li><b>SNCF (temps réel)</b> : flux GTFS-RT des mises à jour de trajets (transport.data.gouv.fr) et API Open Data SNCF pour les gares et destinations. Les trains « étiquetés » circulent selon les horaires et retards réels, actualisés toutes les 2 minutes.</li>
 <li><b>Toulouse Métropole (données ouvertes)</b> : chantiers en cours (cônes, barrières, panneaux, engins et ouvriers dans la zone de chantier, chargés au démarrage) et calendrier de la collecte sélective (camions-bennes animés dans les rues collectées le jour même, <i>positions simulées</i>). Cliquez sur un chantier ou un camion pour voir les détails.</li>
 <li><b>VélôToulouse (Cyclocity, GBFS)</b> : stations de vélos en libre-service, disponibilités actualisées toutes les 5 minutes. Cliquez sur une station pour voir le nombre de vélos (méca / élec) et de places libres.</li>
+<li><b>Open-Meteo</b> : météo actuelle à Toulouse (température, nuages, pluie, neige, brouillard, orage, vent), actualisée toutes les 5 minutes. Les nuages apparaissent en dézoomant. Cliquez sur l'icône météo pour masquer ou afficher la météo sur la carte.</li>
 <li><b>Simulé</b> : voitures, feux, oiseaux, métro ligne A, avions et trains aléatoires sont générés pour l'ambiance, ils ne reflètent pas la réalité.</li>
 </ul>
 <p class="info">Exploration technique : ne pas s'y fier pour se déplacer.</p></div></div>
-<div id="corner"><button id="viewBtn"></button><canvas id="mini" width="200" height="164"></canvas></div>
+<div id="corner"><button id="viewBtn"></button><div class="row"><button id="wx" type="button" hidden></button><canvas id="mini" width="200" height="164"></canvas></div></div>
 <div id="status"></div>
-<footer>Données © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · rendu procédural · photos <a href="https://geoservices.ign.fr" target="_blank">© IGN</a> (BD ORTHO, LiDAR HD) · horaires <a href="https://data.sncf.com" target="_blank">© SNCF</a> · <a href="https://data.toulouse-metropole.fr" target="_blank">© Toulouse Métropole</a> · vélos <a href="https://www.cyclocity.fr" target="_blank">Cyclocity</a> · trafic et oiseaux simulés</footer>
+<footer>Données © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · rendu procédural · photos <a href="https://geoservices.ign.fr" target="_blank">© IGN</a> (BD ORTHO, LiDAR HD) · horaires <a href="https://data.sncf.com" target="_blank">© SNCF</a> · <a href="https://data.toulouse-metropole.fr" target="_blank">© Toulouse Métropole</a> · vélos <a href="https://www.cyclocity.fr" target="_blank">Cyclocity</a> · météo <a href="https://open-meteo.com" target="_blank">Open-Meteo</a> · trafic et oiseaux simulés</footer>
 </template>
 <template id="v3d">
 <canvas id="overlay"></canvas>
@@ -44,12 +45,13 @@
 <li><b>SNCF (temps réel)</b> : flux GTFS-RT des mises à jour de trajets (transport.data.gouv.fr) et API Open Data SNCF pour les gares et destinations. Les trains « étiquetés » circulent selon les horaires et retards réels, actualisés toutes les 2 minutes.</li>
 <li><b>Toulouse Métropole (données ouvertes)</b> : chantiers en cours (cônes, barrières, panneaux, engins et ouvriers dans la zone de chantier, chargés au démarrage) et calendrier de la collecte sélective (camions-bennes animés dans les rues collectées le jour même, <i>positions simulées</i>). Cliquez sur un chantier ou un camion pour voir les détails.</li>
 <li><b>VélôToulouse (Cyclocity, GBFS)</b> : stations de vélos en libre-service, disponibilités actualisées toutes les 5 minutes. Cliquez sur une station pour voir le nombre de vélos (méca / élec) et de places libres.</li>
+<li><b>Open-Meteo</b> : météo actuelle à Toulouse (température, nuages, pluie, neige, brouillard, orage, vent), actualisée toutes les 5 minutes. Les nuages apparaissent en dézoomant. Cliquez sur l'icône météo pour masquer ou afficher la météo sur la carte.</li>
 <li><b>Simulé</b> : voitures, feux, oiseaux, métro ligne A, avions et trains aléatoires sont générés pour l'ambiance, ils ne reflètent pas la réalité.</li>
 </ul>
 <p class="info">Exploration technique : ne pas s'y fier pour se déplacer.</p></div></div>
-<div id="corner"><button id="viewBtn"></button><canvas id="mini" width="200" height="164"></canvas></div>
+<div id="corner"><button id="viewBtn"></button><div class="row"><button id="wx" type="button" hidden></button><canvas id="mini" width="200" height="164"></canvas></div></div>
 <div id="status">Chargement…</div>
-<footer>Données © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · rendu procédural · horaires <a href="https://data.sncf.com" target="_blank">© SNCF</a> · <a href="https://data.toulouse-metropole.fr" target="_blank">© Toulouse Métropole</a> · vélos <a href="https://www.cyclocity.fr" target="_blank">Cyclocity</a> · trafic et oiseaux simulés</footer>
+<footer>Données © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> · rendu procédural · horaires <a href="https://data.sncf.com" target="_blank">© SNCF</a> · <a href="https://data.toulouse-metropole.fr" target="_blank">© Toulouse Métropole</a> · vélos <a href="https://www.cyclocity.fr" target="_blank">Cyclocity</a> · météo <a href="https://open-meteo.com" target="_blank">Open-Meteo</a> · trafic et oiseaux simulés</footer>
 </template>
 <script type="module">
 // one page, two viewers: ?view=3d selects the three.js one. Switching reloads and carries the position over.

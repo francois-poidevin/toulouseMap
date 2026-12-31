@@ -18,6 +18,7 @@ import { smoke } from '../city.js';
 import { MAT, DOTS, LAMPS, drawLampMap, buildChunk, disposeChunk } from './world.js';
 import { waterNormals } from './textures.js';
 import * as M from './models.js';
+import { createSky } from '../weather.js';
 
 const $ = id => document.getElementById(id), DATA = 'data/';
 const json = async u => { const r = await fetch(DATA + u); if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); };
@@ -27,6 +28,12 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); renderer.setSize(innerW
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
+const weather = createSky(renderer.domElement);
+function cameraRays() { // same ray set-up as the 2D map, from the perspective camera: world (x, y up, -north) -> (east, north, up)
+  const dir = (u, v) => { const r = new THREE.Vector3(u * 2 - 1, v * 2 - 1, .5).unproject(camera).sub(camera.position); return [r.x, -r.z, r.y]; };
+  const D = dir(0, 0), sub = a => a.map((x, i) => x - D[i]), p = camera.position;
+  return { O: [p.x, -p.z, p.y], Ou: [0, 0, 0], Ov: [0, 0, 0], D, Du: sub(dir(1, 0)), Dv: sub(dir(0, 1)) };
+}
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xbfc8d8, 2000, 12000);
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 2, 40000);
@@ -151,6 +158,11 @@ function put(m, x, y, z, ry, c, rz = 0, k = 1) {
   dummy.position.set(x, y, z); dummy.rotation.set(0, ry, rz, 'YZX'); dummy.scale.setScalar(k); dummy.updateMatrix();
   m.setMatrixAt(m.count, dummy.matrix); if (c) m.setColorAt(m.count, tint.set(c)); m.count++;
 }
+function along(e, s) { // edge height (bridges, ramps) at distance s
+  if (!e.z) return 0;
+  let i = 1; while (i < e.cum.length - 1 && e.cum[i] < s) i++;
+  return e.z[i - 1] + (e.z[i] - e.z[i - 1]) * Math.max(0, Math.min(1, (s - e.cum[i - 1]) / ((e.cum[i] - e.cum[i - 1]) || 1)));
+}
 const flocks = Array.from({ length: 6 }, (_, i) => ({ e: 0, n: 0, r: 20 + i * 7, p: i }));
 const carDots = ['head', 'tail'].map(k => { // one dot per car end, rewritten each frame
   const p = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(450 * 3), 3).setUsage(THREE.DynamicDrawUsage)), DOTS[k]);
@@ -167,7 +179,7 @@ function moving(dt, t, dist) {
     traffic.update(dt, loaded, inView, Math.min(450, span * .4 | 0));
     let n2 = 0;
     for (const car of traffic.cars) {
-      const [e, n, hd] = traffic.pos(car.e, car.s), off = (car.e.two ? 1.8 : 0) + car.lane, x = e + Math.sin(hd) * off, z = -(n - Math.cos(hd) * off), y = car.e.br ? .6 : .15;
+      const [e, n, hd] = traffic.pos(car.e, car.s), off = (car.e.two ? 1.8 : 0) + car.lane, x = e + Math.sin(hd) * off, z = -(n - Math.cos(hd) * off), y = (car.e.br ? .6 : .15) + along(car.e, car.s);
       if (n2 < 450) { const fx = Math.cos(hd) * 2.2, fz = -Math.sin(hd) * 2.2; carDots[0].geometry.attributes.position.setXYZ(n2, x + fx, y + .75, z + fz); carDots[1].geometry.attributes.position.setXYZ(n2, x - fx, y + .75, z - fz); n2++; }
       if (dist >= 2600) continue;
       put(pool(car.type + hi, () => M.vehicle(car.type, hi), MAT.metal, 500), x, y, z, hd, car.color);
@@ -179,8 +191,9 @@ function moving(dt, t, dist) {
     if (dist < 2600) for (const nd of traffic.signals) if (inView(nd.e, nd.n)) for (const [e] of nd.sig) {
       const p = e.p, k = p.length, dx = p[k - 2] - p[k - 4], dy = p[k - 1] - p[k - 3], l = Math.hypot(dx, dy) || 1;
       const x = p[k - 2] + dy / l * 5 - dx / l * 3, z = -(p[k - 1] - dx / l * 5 - dy / l * 3), st = traffic.light(nd, e);
-      put(pool('pole', M.signalPole, MAT.metal, 600), x, 0, z, 0);
-      put(pool('lamp' + st, () => new THREE.SphereGeometry(.19, 8, 6), signalMat[st], 600, false), x, { r: 3.65, y: 3.35, g: 3.05 }[st], z + .24, 0);
+      const h = e.z ? e.z[e.z.length - 1] : 0;
+      put(pool('pole', M.signalPole, MAT.metal, 600), x, h, z, 0);
+      put(pool('lamp' + st, () => new THREE.SphereGeometry(.19, 8, 6), signalMat[st], 600, false), x, h + { r: 3.65, y: 3.35, g: 3.05 }[st], z + .24, 0);
     }
   }
   const unit = (type, color, e, y, n, hd, lead) => {
@@ -196,10 +209,10 @@ function moving(dt, t, dist) {
     const trains = sched(); rails.blockers = trains.map(x => rails.schedPos(x));
     for (const x of trains) { // timetable trains, centred on their route distance
       const tr = { route: x.route.pts, cum: x.route.cum, len: x.route.len }, cons = schedConsist(x.ty), total = cons.reduce((a, [ty]) => a + rails.L(ty) + .4, 0); let off = 0;
-      for (const [i, [type, color, rev]] of cons.entries()) { const L = rails.L(type), c = x.s + total / 2 - off - L / 2; off += L + .4; if (c < 0 || c > tr.len) continue; const [e, n, hd] = rails.at(tr, c); if (inView(e, n, 2)) unit(type, color, e, 0, n, rev ? hd + Math.PI : hd, i === 0); }
+      for (const [i, [type, color, rev]] of cons.entries()) { const L = rails.L(type), c = x.s + total / 2 - off - L / 2; off += L + .4; if (c < 0 || c > tr.len) continue; const [e, n, hd] = rails.at(tr, c); if (inView(e, n, 2)) unit(type, color, e, rails.height(e, n), n, rev ? hd + Math.PI : hd, i === 0); }
     }
     rails.update(dt, inView, span);
-    for (const tr of rails.trains) { let s = tr.s; for (const [i, [type, color, rev]] of tr.cons.entries()) { const L = rails.L(type), m = s - L / 2; if (m > 0 && m < tr.len) { const [e, n, hd] = rails.at(tr, m); unit(type, color, e, 0, n, rev ? hd + Math.PI : hd, i === 0); } s -= L + .4; } }
+    for (const tr of rails.trains) { let s = tr.s; for (const [i, [type, color, rev]] of tr.cons.entries()) { const L = rails.L(type), m = s - L / 2; if (m > 0 && m < tr.len) { const [e, n, hd] = rails.at(tr, m); unit(type, color, e, rails.height(e, n), n, rev ? hd + Math.PI : hd, i === 0); } s -= L + .4; } }
   }
   if (metro && dist < 5000) {
     metro.update(dt, inView);
@@ -336,6 +349,7 @@ async function start() {
     renderer.info.reset();
     composer.render();
     drawOverlay(camera, dist, rails);
+    weather(t, cameraRays(), THREE.MathUtils.clamp((dist - 1500) / 2500, 0, 1), night);
     frames++; ui += dt;
     if (ui > .5) { ui = 0; writeHash();
       $('status').textContent = `${Math.round(dist)} m · voitures ${traffic.cars.length} · ${(renderer.info.render.triangles / 1e6).toFixed(1)}M triangles${pending ? ' · chargement…' : ''}`;

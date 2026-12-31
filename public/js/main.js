@@ -6,6 +6,7 @@ import { Rails } from './rail.js';
 import { Live } from './live.js';
 import { City, BIKE_POLL_MS } from './city.js';
 import { Planes } from './planes.js';
+import { createSky, isoRays, wx } from './weather.js';
 
 const cv = document.getElementById('map'), ctx = cv.getContext('2d'), mini = document.getElementById('mini'), mctx = mini.getContext('2d'), status = document.getElementById('status');
 let W = 0, H = 0, DPR = Math.min(2, window.devicePixelRatio || 1);
@@ -13,6 +14,7 @@ const cam = { x: 0, y: 0, z: 0.9 }, tgt = { x: 0, y: 0, z: 0.9, on: false };
 const man = await (await fetch('data/manifest.json')).json();
 let rails = null; const railJson = fetch('data/rail.json').then(r => r.json()); railJson.then(j => { rails = new Rails(j); }).catch(() => {});
 const planes = new Planes();
+const sky = createSky(cv);
 const city = new City(); // roadworks (once), VeloToulouse (every 5 min), selective-collection trucks: open REST APIs, client side only
 city.loadWorks(); city.loadBikes(); city.loadTrash();
 setInterval(() => { if (!document.hidden) city.loadBikes(); }, BIKE_POLL_MS);
@@ -289,6 +291,7 @@ function loop(now) {
   if (sim && isoActive) metro.draw(ctx, toS, cam.z, null, CH); // photo view: the viaduct is in the photo, trains ride on it
   updateFlocks(vis, t); drawFlocks(toS, t);
   drawLabels(sched, toS); city.drawLabel(ctx, toS, W, H);
+  sky(t, isoRays(cam, W, H), Math.min(1, Math.max(0, (.6 - cam.z) / .4)), wx.day ? 0 : .45); // clouds fade in below zoom 0.6
   if (frame % 6 === 0) { drawMini(); status.textContent = `zoom ${cam.z.toFixed(2)} · voitures ${traffic.cars.length} · tuiles ${loaded.size}/${vis.length}${loading + pending ? ' · chargement…' : ''}`; }
 }
 requestAnimationFrame(loop);

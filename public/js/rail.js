@@ -18,10 +18,16 @@ export function schedConsist(ty) {
   return ty === 'TGV' || ty === 'OUIGO' ? [['tgvhead', col, 0], ...Array(n).fill(['tgv', col, 0]), ['tgvhead', col, 1]] : [['loco', col, 0], ...Array(n).fill(['coach', '', 0])];
 }
 const SPEED = { tgv: 38, loco: 24, freight: 15 };
+const cell = (e, n) => Math.floor(e / 100) + ',' + Math.floor(n / 100);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 export class Rails {
-  constructor({ ways, stations = [] }) {
+  constructor({ ways, stations = [], up = [] }) {
+    this.up = new Map(); // raised track segments by 100 m cell
+    for (const [p, z] of up) for (let i = 0; i + 3 < p.length; i += 2) {
+      const s = [p[i], p[i + 1], p[i + 2], p[i + 3], z[i / 2], z[i / 2 + 1]];
+      for (const k of new Set([cell(s[0], s[1]), cell(s[2], s[3])])) (this.up.get(k) || this.up.set(k, []).get(k)).push(s);
+    }
     this.ways = ways.filter(p => p.length >= 4); this.stations = stations; this.trains = []; this.spawnT = 1; this.blockers = []; // [e, n] centres of timetable trains
     this.node = new Map(); const k = (p, i) => p[i] + ',' + p[i + 1];
     this.ways.forEach((p, i) => { for (const [e, end] of [[k(p, 0), 0], [k(p, p.length - 2), 1]]) (this.node.get(e) || this.node.set(e, []).get(e)).push([i, end]); });
@@ -62,6 +68,13 @@ export class Rails {
       t.stops.sort((a, b) => a.s - b.s);
     }
     t.v = t.vc; this.trains.push(t);
+  }
+  height(e, n) { // track height at a point of the line (bridges over roads), 0 elsewhere
+    for (const [ax, ay, bx, by, za, zb] of this.up.get(cell(e, n)) || []) {
+      const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((e - ax) * dx + (n - ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(e - ax - dx * t, n - ay - dy * t) < 1) return za + (zb - za) * t;
+    }
+    return 0;
   }
   schedPos(x) { return this.at({ route: x.route.pts, cum: x.route.cum, len: x.route.len }, x.s); } // -> e, n, heading
   L(t) { return { loco: 17, coach: 18, tgvhead: 18, tgv: 18, wagon: 14, flat: 14 }[t]; }

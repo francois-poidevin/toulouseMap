@@ -1,6 +1,7 @@
 // Merges raw cells into 500 m chunk files + manifest (with a coarse overview grid for the minimap).
 import fs from 'node:fs';
 import { BOUNDS, CHUNK, proj, PLACES } from './common.mjs';
+import { DECK, SLOPE, decks, ramps, profile } from './elevate.mjs';
 
 const M = 15; // margin (m) around a chunk in which features are kept
 const raw = fs.readdirSync('data/raw').filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync('data/raw/' + f)));
@@ -69,10 +70,18 @@ for (const c of raw) for (const [id, kind, rings] of c.g) {
     if (cr.length) chunk(x, y).g.push([ORDER.indexOf(kind), cr]);
   }
 }
+// ---- over/under at road x rail crossings (elevate.mjs): deck and ramp heights per vertex of both networks
+const rails = [], roads = [];
+for (const c of raw) for (const [id, k, , p, br, layer] of c.l) if (k === 0) rails.push({ p: p.map(r1), br, layer });
+for (const c of raw) for (const w of c.r) roads.push({ p: w[5].map(r1), br: w[3], layer: w[6] });
+const roadUp = decks(roads, rails), railUp = decks(rails, roads);
+const roadH = ramps(roads, roadUp, DECK.road, SLOPE.road), railH = ramps(rails, railUp, DECK.rail, SLOPE.rail);
+console.log('crossings: road over rail', roadUp.length, 'ways, rail over road', railUp.length, 'ways');
 // ---- lines (rail, rivers/canals)
 for (const c of raw) for (const [id, k, w, p] of c.l) {
   if (seen.has('l' + id)) continue; seen.add('l' + id);
-  each(bbox(p), M, ch => ch.l.push([k, w, p.map(r1)]));
+  const [q, z] = k === 0 ? profile(p.map(r1), railH, SLOPE.rail) : [p.map(r1), null];
+  each(bbox(q), M, ch => ch.l.push(z ? [k, w, q, z] : [k, w, q]));
 }
 // ---- metro: elevated ways become viaduct lines [2, deck height m, pts] (height refined from LiDAR by tools/bridge_heights.py), at-grade ways plain rail;
 // consecutive ways are joined into chains (metro.json) along which the trains run; trains vanish where a chain ends (tunnel portal)
@@ -103,7 +112,9 @@ fs.mkdirSync('public/data', { recursive: true }); fs.writeFileSync('public/data/
 console.log('metro chains', metro.length, metro.map(c => Math.round(c.p.length / 2)).join(','));
 // ---- main-line rail ways for the trains (joined at run time into routes through junctions)
 { const rail = []; for (const c of raw) for (const [id, p] of c.n || []) if (!seen.has('n' + id)) { seen.add('n' + id); rail.push(p.map(r1)); }
-  const stations = raw.flatMap(c => c.s || []); fs.writeFileSync('public/data/rail.json', JSON.stringify({ ways: rail, stations })); console.log('rail ways', rail.length, 'stations', stations.length, stations.map(s => s[2]).join('|')); }
+  const stations = raw.flatMap(c => c.s || []);
+  const up = []; for (const p of rail) { const [q, z] = profile(p, railH, SLOPE.rail); if (z) up.push([q, z]); } // raised parts, for the train heights
+  fs.writeFileSync('public/data/rail.json', JSON.stringify({ ways: rail, stations, up })); console.log('rail ways', rail.length, 'stations', stations.length, stations.map(s => s[2]).join('|')); }
 // ---- roads: split at junction nodes
 const use = new Map(); const ways = [];
 for (const c of raw) for (const w of c.r) { if (seen.has('r' + w[0])) continue; seen.add('r' + w[0]); ways.push(w); for (const n of w[4]) use.set(n, (use.get(n) || 0) + 1); }
@@ -113,8 +124,8 @@ for (const [id, cls, ow, br, nodes, p] of ways) {
   for (let i = 1; i < nodes.length; i++) {
     if (i === nodes.length - 1 || use.get(nodes[i]) >= 2) {
       if (i > start) {
-        const seg = p.slice(start * 2, i * 2 + 2).map(r1); nEdges++;
-        each(bbox(seg), M, ch => ch.r.push([cls, ow, br, seg]));
+        const [seg, z] = profile(p.slice(start * 2, i * 2 + 2).map(r1), roadH, SLOPE.road); nEdges++;
+        each(bbox(seg), M, ch => ch.r.push(z ? [cls, ow, br, seg, z] : [cls, ow, br, seg]));
       }
       start = i;
     }

@@ -33,12 +33,14 @@ Feasibility checked on 2026-12-17, details in the conversation notes:
 - [ ] Not available anywhere found: police/gendarmerie positions, fire brigade interventions, water pipe network or leaks, real trash-truck GPS.
 
 ## Housekeeping
-- [ ] Add a scheduled check (CI) that runs `node scripts/check-live.mjs` and `node scripts/check-city.mjs` against the real endpoints to detect upstream changes early.
+- [ ] Add a scheduled check (CI) that runs `node scripts/check-live.mjs`, `node scripts/check-city.mjs` and `node scripts/check-weather.mjs` against the real endpoints to detect upstream changes early.
 - [ ] Confirm reuse terms for the data shown on a public site: SNCF open data, Toulouse Metropole (licence on each dataset), Cyclocity GBFS.
 - [ ] `public/js/main.js` has grown large (input, live trains UI, city layers wiring): consider splitting the UI panels into their own module.
 
 ## New features (not started)
-- [ ] **Street lamps light the ground** (3D): the light should brighten the ground texture around each lamp. Today it is only a flat additive glow (`MAT.pool`, `js/v3d/world.js`). Real point lights are too costly at this lamp count; try a per-chunk light map or a term added to the ground materials.
-- [ ] **Trains pass under road bridges**: road bridges are only 0.6 m high in 3D (`js/v3d/world.js`), lower than a train. Needs raised decks with ramps where a road crosses rail, and matching car heights; check the draw order in 2D too.
+- [x] **Street lamps light the ground** (3D): done with a light map around the view (`drawLampMap`, `lampLit` in `js/v3d/world.js`). Ground only, within about 1 km of the view centre.
+- [x] **Trains pass under road bridges** (3D): done in `scripts/elevate.mjs` (decks and ramps at road x rail crossings).
+- [ ] Crossing follow-up: tunnel portals, road-over-road bridge heights, tune deck heights with IGN BD TOPO altitudes, train pitch on ramps.
 - [ ] **Keep rail tracks visible at far zoom**: 3D skips them at level of detail 0 (`js/v3d/world.js`); in 2D the overview image draws them too thin to read (`scripts/overview.mjs`, then `npm run build`).
-- [ ] **Live weather at the farthest zoom** (2D and 3D): clouds, rain, fog, snow, storms from a weather API, for example Open-Meteo (no key; check CORS and usage terms). Poll every 10-15 min, pause while the tab is hidden, keep the last value on failure, and credit the source in the footer.
+- [x] **Live weather** (2D and 3D): done in `js/weather.js` (Open-Meteo, 5 min polling, badge toggles the overlay; rain is deliberately not drawn). Self-check: `node scripts/check-weather.mjs`.
+- [ ] Weather follow-up: view snow, fog, night and mobile layout; measure frame rate on a real GPU.

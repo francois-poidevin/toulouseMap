@@ -38,6 +38,7 @@ header .brand p{margin:2px 0 0;font-size:13px;opacity:1;color:var(--dim)}
 #helpPanel h3,#helpPanel b{color:var(--rose)}
 #corner{right:16px;bottom:34px}
 #mini{width:180px;height:auto;border:1px solid var(--line);border-radius:var(--r);box-shadow:0 12px 40px #0006}
+#wx{border-color:var(--line);border-radius:var(--r);background:var(--glass);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 12px 40px #0006}
 #status{left:18px;bottom:36px;font-size:11px;color:var(--dim);max-width:calc(50vw - 240px);font-variant-numeric:tabular-nums}
 footer{font-size:10px}
 footer a{color:var(--rose)}

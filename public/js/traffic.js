@@ -61,18 +61,18 @@ export class Traffic {
   constructor() { this.out = new Map(); this.inn = new Map(); this.nodes = new Map(); this.ver = 0; this.time = 0; this.signals = []; this.edges = []; this.cars = []; this.chunkEdges = new Map(); this.spawnT = 0; }
   addChunk(ch) {
     const list = [];
-    for (const [cls, ow, br, p] of ch.data.r) {
+    for (const [cls, ow, br, p, z] of ch.data.r) {
       if (cls > 6) continue;
       const mi = p.length >> 2 << 1, me = p[mi], mn = p[mi + 1];
       if (Math.floor(me / 500) !== ch.cx || Math.floor(mn / 500) !== ch.cy) continue; // owner chunk only
-      list.push(this.mk(p, cls, !ow, br));
-      if (!ow) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); list.push(this.mk(q, cls, true, br)); }
+      list.push(this.mk(p, cls, !ow, br, z));
+      if (!ow) { const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); list.push(this.mk(q, cls, true, br, z && z.slice().reverse())); }
     }
     this.chunkEdges.set(ch.key, list);
   }
-  mk(p, cls, rev, br = 0) {
+  mk(p, cls, rev, br = 0, z = null) {
     const cum = [0]; for (let i = 2; i < p.length; i += 2) cum.push(cum[cum.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
-    const e = { p, cum, len: cum[cum.length - 1], cls, a: p[0] + ',' + p[1], b: p[p.length - 2] + ',' + p[p.length - 1], cars: [], two: !!rev, v0: V0[cls], br };  // br: 0, or deck height in m (1 = bridge of unknown height)
+    const e = { p, cum, len: cum[cum.length - 1], cls, a: p[0] + ',' + p[1], b: p[p.length - 2] + ',' + p[p.length - 1], cars: [], two: !!rev, v0: V0[cls], br, z };  // br: 0, or deck height in m (1 = bridge of unknown height)
     if (e.len < 1) e.len = 1;
     let l = this.out.get(e.a); if (!l) this.out.set(e.a, l = []); l.push(e); this.edges.push(e);
     let li = this.inn.get(e.b); if (!li) this.inn.set(e.b, li = []); li.push(e);

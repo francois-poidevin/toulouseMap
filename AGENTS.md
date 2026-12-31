@@ -6,7 +6,7 @@ Guidance for AI agents and contributors working on Pixel Toulouse. Read `README.
 - `scripts/` Node data pipeline (`extract` -> `build` -> `overview`); `common.mjs` holds the projection, extent, places.
 - `public/` the whole website (static, no bundler). `public/js/`: `proj.js` camera math, `chunks.js` data prep + pixel rendering, `traffic.js` vehicles/lights, `main.js` camera, input, streaming, draw loop.
 - `public/data/` **generated and committed** (deployed as-is). `data/` (pbf, raw) is git-ignored.
-- `public/index.html` holds both viewers as `<template>`s; `?view=3d` selects 3D, `#viewBtn` (above the minimap) switches. 3D code is `public/js/v3d/` (three.js via CDN import map), skin `public/v3d.css`. It reuses `public/data`, `style.css` and the modules in `public/js/` (`traffic`, `rail`, `metro`, `planes`, `live`, `city`, `prepChunk`); changing those affects both. Verify at `/?view=3d&t=15#0,0,500` and `/?view=3d&t=22#0,0,170`.
+- `public/index.html` holds both viewers as `<template>`s; `?view=3d` selects 3D, `#viewBtn` (above the minimap) switches. 3D code is `public/js/v3d/` (three.js via CDN import map), skin `public/v3d.css`. It reuses `public/data`, `style.css` and the modules in `public/js/` (`traffic`, `rail`, `metro`, `planes`, `live`, `city`, `weather`, `prepChunk`); changing those affects both. Verify at `/?view=3d&t=15#0,0,500` and `/?view=3d&t=22#0,0,170`.
 - `server.mjs` tiny static server. `.github/workflows/pages.yml` Pages deploy.
 
 ## Rules

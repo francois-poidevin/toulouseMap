@@ -92,18 +92,27 @@ function flat(buf, rings, y, col, scale = 8) {
   });
 }
 // polyline ribbon of width w
-function ribbon(buf, p, w, y, col, caps = true, scale = 8) {
+function ribbon(buf, p, w, y, col, caps = true, scale = 8, z = null) { // z: extra height per vertex (bridges, ramps)
   const h = w / 2;
   for (let i = 0; i + 3 < p.length; i += 2) {
     const e1 = p[i], n1 = p[i + 1], e2 = p[i + 2], n2 = p[i + 3], l = Math.hypot(e2 - e1, n2 - n1); if (l < .05) continue;
     const nx = -(n2 - n1) / l * h, ny = (e2 - e1) / l * h;
-    const q = (e, n) => [e, y, -n, e / scale, n / scale];
-    buf.quad(q(e1 - nx, n1 - ny), q(e2 - nx, n2 - ny), q(e2 + nx, n2 + ny), q(e1 + nx, n1 + ny), col);
+    const y1 = y + (z ? z[i / 2] : 0), y2 = y + (z ? z[i / 2 + 1] : 0), q = (e, n, h) => [e, h, -n, e / scale, n / scale];
+    buf.quad(q(e1 - nx, n1 - ny, y1), q(e2 - nx, n2 - ny, y2), q(e2 + nx, n2 + ny, y2), q(e1 + nx, n1 + ny, y1), col);
   }
   if (!caps) return;
   for (let i = 0; i < p.length; i += 2) for (let k = 0; k < 8; k++) { // round joins
-    const a = k * Math.PI / 4, b = a + Math.PI / 4, q = (e, n) => [e, y, -n, e / scale, n / scale];
+    const a = k * Math.PI / 4, b = a + Math.PI / 4, yc = y + (z ? z[i / 2] : 0), q = (e, n) => [e, yc, -n, e / scale, n / scale];
     buf.tri(q(p[i], p[i + 1]), q(p[i] + Math.cos(a) * h, p[i + 1] + Math.sin(a) * h), q(p[i] + Math.cos(b) * h, p[i + 1] + Math.sin(b) * h), col);
+  }
+}
+// sides of a raised road or track: solid embankment on low ramps, a 1.2 m deck edge (open underneath) higher up, plus a rim
+function sides(buf, p, z, half, y, rim, col) {
+  for (const s of [-1, 1]) for (let i = 0; i + 3 < p.length; i += 2) {
+    const za = z[i / 2], zb = z[i / 2 + 1]; if (za < .2 && zb < .2) continue;
+    const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) || 1, nx = -(p[i + 3] - p[i + 1]) / l * s * half, ny = (p[i + 2] - p[i]) / l * s * half;
+    const v = (k, h, u, t) => [p[k] + nx, h, -p[k + 1] - ny, u, t], lo = h => h < 3 ? 0 : h - 1.2;
+    for (const [a, b, ha, hb] of [[i, i + 2, za, zb], [i + 2, i, zb, za]]) buf.quad(v(a, lo(ha), 0, 0), v(b, lo(hb), l / 8, 0), v(b, y + hb + rim, l / 8, .2), v(a, y + ha + rim, 0, .2), col);
   }
 }
 function footprint(p) {
@@ -171,31 +180,35 @@ export function buildChunk(ch, lod) {
     else if (k >= 3) flat(G.grass, rings, .03 + k * .004, C(GROUND[k]));
     else if (lod) flat(G.land, rings, .02 + k * .002, C(GROUND[k]));
   }
-  for (const [k, w, p] of d.l) {
+  for (const [k, w, p, z] of d.l) {
     if (k === 1) ribbon(water, p, w, .12, C('#ffffff'));
-    else if (k === 0 && lod) { ribbon(G.walk, p, 3.4, .1, C('#8a7f70'), false); if (lod > 1) for (const s of [-.72, .72]) { const q = []; for (let i = 0; i < p.length; i += 2) { const j = Math.min(i, p.length - 4), l = Math.hypot(p[j + 2] - p[j], p[j + 3] - p[j + 1]) || 1; q.push(p[i] - (p[j + 3] - p[j + 1]) / l * s, p[i + 1] + (p[j + 2] - p[j]) / l * s); } ribbon(G.mark, q, .1, .22, C('#70747c'), false); } }
+    else if (k === 0 && lod) {
+      ribbon(G.walk, p, 3.4, .1, C('#8a7f70'), false, 8, z); if (z) sides(G.walk, p, z, 1.7, .1, .3, C('#9a9690'));
+      if (lod > 1) for (const s of [-.72, .72]) { const q = []; for (let i = 0; i < p.length; i += 2) { const j = Math.min(i, p.length - 4), l = Math.hypot(p[j + 2] - p[j], p[j + 3] - p[j + 1]) || 1; q.push(p[i] - (p[j + 3] - p[j + 1]) / l * s, p[i + 1] + (p[j + 2] - p[j]) / l * s); } ribbon(G.mark, q, .1, .22, C('#70747c'), false, 8, z); }
+    }
   }
   const lampsAt = [];
-  for (const [cls, ow, br, p] of d.r) {
+  for (const [cls, ow, br, p, z] of d.r) {
     if (cls >= 2 && cls <= 7) { let next = 9, k = 0; // spacing carried across the polyline's short segments
       for (let i = 0; i + 3 < p.length; i += 2) {
         const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], l = Math.hypot(dx, dy); if (l < .01) continue;
         for (; next < l; next += 28, k++) {
           const side = k & 1 ? 1 : -1, off = (ROADW[cls] / 2 + 1) * side, e = p[i] + dx * next / l - dy / l * off, n = p[i + 1] + dy * next / l + dx / l * off;
-          if (e >= x0 && e < x0 + CH && n >= y0 && n < y0 + CH) lampsAt.push([e, 0, -n, Math.atan2(dy, dx) - side * Math.PI / 2]); // arm over the road
+          if (e >= x0 && e < x0 + CH && n >= y0 && n < y0 + CH) lampsAt.push([e, z ? z[i / 2] + (z[i / 2 + 1] - z[i / 2]) * next / l : 0, -n, Math.atan2(dy, dx) - side * Math.PI / 2]); // arm over the road
         }
         next -= l;
       }
     }
     if (lod === 0 && cls > 4) continue;
     const w = ROADW[cls], y = br ? .6 : .14 + (8 - cls) * .001;
-    if (lod && cls < 7) ribbon(G.walk, p, w + 3, br ? .55 : .1, C(br ? '#9a9690' : '#d8d2c6'));
-    ribbon(G.road, p, w, y, C(cls >= 7 ? '#c9bda8' : cls <= 2 ? '#c4c6d0' : '#e4e4e4'), lod > 0);
+    if (lod && cls < 7) ribbon(G.walk, p, w + 3, br ? .55 : .1, C(br ? '#9a9690' : '#d8d2c6'), !z, 8, z && z.map(v => Math.max(0, v - .25))); // no flat round joints on slopes, and lower, so it never pokes through the road
+    if (z) sides(G.walk, p, z, w / 2 + 1.4, br ? .55 : .1, br ? 1 : .1, C('#b9b2a4'));
+    ribbon(G.road, p, w, y, C(cls >= 7 ? '#c9bda8' : cls <= 2 ? '#c4c6d0' : '#e4e4e4'), lod > 0, 8, z);
     if (lod > 1 && cls <= 4 && !ow) for (let i = 0; i + 3 < p.length; i += 2) { // dashed centre line
       const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], l = Math.hypot(dx, dy);
-      for (let t = 1; t + 3 < l; t += 8) ribbon(G.mark, [p[i] + dx * t / l, p[i + 1] + dy * t / l, p[i] + dx * (t + 3) / l, p[i + 1] + dy * (t + 3) / l], .18, y + .02, C('#d8d4c4'), false);
+      for (let t = 1; t + 3 < l; t += 8) ribbon(G.mark, [p[i] + dx * t / l, p[i + 1] + dy * t / l, p[i] + dx * (t + 3) / l, p[i + 1] + dy * (t + 3) / l], .18, y + .02, C('#d8d4c4'), false, 8, z && [t, t + 3].map(u => z[i / 2] + (z[i / 2 + 1] - z[i / 2]) * u / l));
     }
-    if (lod > 1 && br) for (const s of [-1, 1]) for (let i = 0; i + 3 < p.length; i += 2) { // bridge parapets
+    if (lod > 1 && br && !z) for (const s of [-1, 1]) for (let i = 0; i + 3 < p.length; i += 2) { // bridge parapets
       const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) || 1, nx = -(p[i + 3] - p[i + 1]) / l * s * (w / 2 + 1.4), ny = (p[i + 2] - p[i]) / l * s * (w / 2 + 1.4);
       for (const [a, b] of [[i, i + 2], [i + 2, i]]) G.walk.quad([p[a] + nx, 0, -p[a + 1] - ny, 0, 0], [p[b] + nx, 0, -p[b + 1] - ny, l / 8, 0], [p[b] + nx, 1.6, -p[b + 1] - ny, l / 8, .2], [p[a] + nx, 1.6, -p[a + 1] - ny, 0, .2], C('#b9b2a4'));
     }
@@ -223,7 +236,7 @@ export function buildChunk(ch, lod) {
       const cones = instanced(GEO.lampCone, MAT.cone, lampsAt, false); if (cones) { cones.renderOrder = 3; add(cones); }
     }
   }
-  add(dots(lampsAt.map(([x, , z, r]) => [x + Math.cos(r) * .65, 4.92, z - Math.sin(r) * .65]), DOTS.lamp));
+  add(dots(lampsAt.map(([x, y, z, r]) => [x + Math.cos(r) * .65, y + 4.92, z - Math.sin(r) * .65]), DOTS.lamp));
   // elevated metro: deck + pillars
   const deck = [], pil = [];
   for (const [k, h, p] of d.l) {

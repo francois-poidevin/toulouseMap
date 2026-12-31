@@ -115,13 +115,13 @@ for (const raw of blobs()) parseBlock(raw,
       let ow = (t.oneway === 'yes' || t.oneway === '1' || t.oneway === 'true' || t.junction === 'roundabout' || cls === 0 || (t.highway.endsWith('_link') && cls < 2)) ? 1 : (t.oneway === '-1' ? -1 : 0);
       let nodes = refs.filter(r => idx.has(r)), p = flat(nodes.map(r => idx.get(r)));
       if (ow === -1) { nodes = nodes.reverse(); const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]); p = q; ow = 1; }
-      out.r.push([id, cls, ow, t.bridge && t.bridge !== 'no' ? 1 : 0, nodes, p]); return;
+      out.r.push([id, cls, ow, t.bridge && t.bridge !== 'no' ? 1 : 0, nodes, p, parseInt(t.layer) || 0]); return;
     }
     if (t.railway === 'subway') { // metro: only elevated parts (bridge/viaduct/layer>0, not tunnel); the rest is underground. m = [id, 1, name, pts]
       if (!(t.tunnel && t.tunnel !== 'no') && ((t.bridge && t.bridge !== 'no') || parseInt(t.layer) > 0)) out.m.push([id, 1, t.name || '', flat(pts)]); return;
     }
     if (t.railway === 'rail' && !t.service && !t.tunnel) out.n.push([id, flat(pts)]); // main-line track where trains run (rail.json)
-    if (t.railway === 'rail' || t.railway === 'tram') { if (!(t.tunnel && t.tunnel !== 'no')) out.l.push([id, 0, 3, flat(pts)]); return; }
+    if (t.railway === 'rail' || t.railway === 'tram') { if (!(t.tunnel && t.tunnel !== 'no')) out.l.push([id, 0, 3, flat(pts), t.bridge && t.bridge !== 'no' ? 1 : 0, parseInt(t.layer) || 0]); return; }
     if (t.waterway === 'river' || t.waterway === 'canal') { out.l.push([id, 1, t.waterway === 'river' ? 22 : 9, flat(pts)]); return; }
     const k = polyKind(t); if (k && closed) out.g.push([id, k, [flat(pts.slice(0, -1))]]);
   });
